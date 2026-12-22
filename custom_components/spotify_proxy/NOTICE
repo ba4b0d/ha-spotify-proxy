@@ -1,0 +1,8 @@
+Spotify Proxy
+
+Contains code derived from the Spotify integration in Home Assistant Core
+2026.12.3, copyright the Home Assistant contributors, under Apache License 2.0.
+https://github.com/home-assistant/core/tree/2026.12.3/homeassistant/components/spotify
+
+Spotify Proxy adapts the config entry, OAuth, network transport, error handling,
+artwork retrieval and distribution for the separate spotify_proxy domain.

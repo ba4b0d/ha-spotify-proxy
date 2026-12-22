@@ -1,0 +1,204 @@
+{
+  "config": {
+    "abort": {
+      "authorization_denied": "Spotify authorization was declined or Spotify returned an authorization error. Check your app settings and try again.",
+      "authorization_expired": "Spotify rejected the authorization code. Restart setup to get a new code.",
+      "connection_error": "Could not communicate with Spotify. Check network access and try again.",
+      "invalid_credentials": "Spotify rejected the application credentials. Check the client ID and secret in Application credentials.",
+      "invalid_name": "Enter a name for the integration.",
+      "invalid_proxy_host": "Enter a proxy hostname or IP address without a scheme, username, or port.",
+      "invalid_redirect_uri": "Check the exact OAuth redirect URI in the Spotify Developer Dashboard. Use My Home Assistant or an HTTPS callback.",
+      "missing_scopes": "Spotify did not grant all required permissions. Authorize the app again.",
+      "oauth_token_failed": "Spotify could not issue a valid token. Check the OAuth app settings and try again.",
+      "premium_required": "Spotify reported that this request requires Premium. Check the Spotify app owner's subscription and the playback account.",
+      "proxy_auth_failed": "The proxy rejected authentication. Check the username, password, and authentication method.",
+      "proxy_connection_failed": "Could not complete a request through the proxy. Check reachability, protocol, port, and timeout.",
+      "proxy_username_required": "Enter a proxy username when using a proxy password.",
+      "rate_limited": "Spotify rate-limited this request. Wait for the retry interval before trying again.",
+      "region_restricted": "Spotify reported a country or market restriction. Check account and content availability.",
+      "spotify_forbidden": "Spotify denied access. Check the app access tier, authorized users, scopes, and endpoint availability.",
+      "tls_failed": "TLS verification or negotiation failed. Check the Spotify endpoint and the proxy's TLS handling.",
+      "token_expired": "Spotify rejected the access or refresh token. Reauthenticate Spotify Proxy.",
+      "unexpected_response": "Spotify returned an unexpected response. Check the Spotify service and whether the proxy can reach it.",
+      "missing_configuration": "Add Spotify Proxy application credentials in Devices & services before authorizing Spotify.",
+      "already_configured": "This Spotify account is already configured.",
+      "reauth_account_mismatch": "Sign in with the same Spotify account as the existing entry.",
+      "unique_id_mismatch": "Sign in with the same Spotify account as the existing entry."
+    },
+    "create_entry": {
+      "default": "Successfully authenticated with Spotify."
+    },
+    "initiate_flow": {
+      "user": "Set up Spotify Proxy"
+    },
+    "step": {
+      "pick_implementation": {
+        "title": "Choose Spotify application credentials",
+        "data": {
+          "implementation": "Application credentials"
+        },
+        "data_description": {
+          "implementation": "Choose the Spotify app for this account."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Reauthenticate Spotify Proxy",
+        "description": "Authorize the Spotify account for {account} again."
+      },
+      "user": {
+        "title": "Set up Spotify Proxy",
+        "data": {
+          "name": "Integration name",
+          "proxy_enabled": "Enable proxy",
+          "proxy_type": "Proxy protocol",
+          "proxy_host": "Proxy hostname or IP address",
+          "proxy_port": "Proxy port",
+          "remote_dns": "Resolve Spotify hostnames through SOCKS5",
+          "proxy_username": "Proxy username",
+          "proxy_password": "Proxy password",
+          "clear_proxy_password": "Clear saved proxy password",
+          "timeout": "Connection timeout in seconds",
+          "test_connection": "Test connection before continuing"
+        },
+        "data_description": {
+          "proxy_password": "Leave blank to retain a saved password.",
+          "test_connection": "Check the Spotify API and token endpoints without sending Spotify account credentials."
+        }
+      }
+    },
+    "error": {
+      "authorization_denied": "Spotify authorization was declined or Spotify returned an authorization error. Check your app settings and try again.",
+      "authorization_expired": "Spotify rejected the authorization code. Restart setup to get a new code.",
+      "connection_error": "Could not communicate with Spotify. Check network access and try again.",
+      "invalid_credentials": "Spotify rejected the application credentials. Check the client ID and secret in Application credentials.",
+      "invalid_name": "Enter a name for the integration.",
+      "invalid_proxy_host": "Enter a proxy hostname or IP address without a scheme, username, or port.",
+      "invalid_redirect_uri": "Check the exact OAuth redirect URI in the Spotify Developer Dashboard. Use My Home Assistant or an HTTPS callback.",
+      "missing_scopes": "Spotify did not grant all required permissions. Authorize the app again.",
+      "oauth_token_failed": "Spotify could not issue a valid token. Check the OAuth app settings and try again.",
+      "premium_required": "Spotify reported that this request requires Premium. Check the Spotify app owner's subscription and the playback account.",
+      "proxy_auth_failed": "The proxy rejected authentication. Check the username, password, and authentication method.",
+      "proxy_connection_failed": "Could not complete a request through the proxy. Check reachability, protocol, port, and timeout.",
+      "proxy_username_required": "Enter a proxy username when using a proxy password.",
+      "rate_limited": "Spotify rate-limited this request. Wait for the retry interval before trying again.",
+      "region_restricted": "Spotify reported a country or market restriction. Check account and content availability.",
+      "spotify_forbidden": "Spotify denied access. Check the app access tier, authorized users, scopes, and endpoint availability.",
+      "tls_failed": "TLS verification or negotiation failed. Check the Spotify endpoint and the proxy's TLS handling.",
+      "token_expired": "Spotify rejected the access or refresh token. Reauthenticate Spotify Proxy.",
+      "unexpected_response": "Spotify returned an unexpected response. Check the Spotify service and whether the proxy can reach it."
+    }
+  },
+  "exceptions": {
+    "invalid_account": {
+      "message": "Invalid Spotify account specified"
+    },
+    "invalid_url": {
+      "message": "Invalid Spotify URL specified"
+    },
+    "media_not_found": {
+      "message": "Spotify media not found: {media_content_type} / {media_content_id}"
+    },
+    "missing_scopes": {
+      "message": "Spotify did not grant all required permissions. Authorize the app again."
+    },
+    "authorization_denied": {
+      "message": "Spotify authorization was declined or Spotify returned an authorization error. Check your app settings and try again."
+    },
+    "authorization_expired": {
+      "message": "Spotify rejected the authorization code. Restart setup to get a new code."
+    },
+    "connection_error": {
+      "message": "Could not communicate with Spotify. Check network access and try again."
+    },
+    "invalid_credentials": {
+      "message": "Spotify rejected the application credentials. Check the client ID and secret in Application credentials."
+    },
+    "invalid_name": {
+      "message": "Enter a name for the integration."
+    },
+    "invalid_proxy_host": {
+      "message": "Enter a proxy hostname or IP address without a scheme, username, or port."
+    },
+    "invalid_redirect_uri": {
+      "message": "Check the exact OAuth redirect URI in the Spotify Developer Dashboard. Use My Home Assistant or an HTTPS callback."
+    },
+    "oauth_token_failed": {
+      "message": "Spotify could not issue a valid token. Check the OAuth app settings and try again."
+    },
+    "premium_required": {
+      "message": "Spotify reported that this request requires Premium. Check the Spotify app owner's subscription and the playback account."
+    },
+    "proxy_auth_failed": {
+      "message": "The proxy rejected authentication. Check the username, password, and authentication method."
+    },
+    "proxy_connection_failed": {
+      "message": "Could not complete a request through the proxy. Check reachability, protocol, port, and timeout."
+    },
+    "proxy_username_required": {
+      "message": "Enter a proxy username when using a proxy password."
+    },
+    "rate_limited": {
+      "message": "Spotify rate-limited this request. Wait for the retry interval before trying again."
+    },
+    "region_restricted": {
+      "message": "Spotify reported a country or market restriction. Check account and content availability."
+    },
+    "spotify_forbidden": {
+      "message": "Spotify denied access. Check the app access tier, authorized users, scopes, and endpoint availability."
+    },
+    "tls_failed": {
+      "message": "TLS verification or negotiation failed. Check the Spotify endpoint and the proxy's TLS handling."
+    },
+    "token_expired": {
+      "message": "Spotify rejected the access or refresh token. Reauthenticate Spotify Proxy."
+    },
+    "unexpected_response": {
+      "message": "Spotify returned an unexpected response. Check the Spotify service and whether the proxy can reach it."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Spotify Proxy settings",
+        "data": {
+          "name": "Integration name",
+          "proxy_enabled": "Enable proxy",
+          "proxy_type": "Proxy protocol",
+          "proxy_host": "Proxy hostname or IP address",
+          "proxy_port": "Proxy port",
+          "remote_dns": "Resolve Spotify hostnames through SOCKS5",
+          "proxy_username": "Proxy username",
+          "proxy_password": "Proxy password",
+          "clear_proxy_password": "Clear saved proxy password",
+          "timeout": "Connection timeout in seconds",
+          "test_connection": "Test connection before continuing"
+        },
+        "data_description": {
+          "proxy_password": "Leave blank to retain a saved password.",
+          "test_connection": "Check the Spotify API and token endpoints without sending Spotify account credentials."
+        }
+      }
+    },
+    "error": {
+      "authorization_denied": "Spotify authorization was declined or Spotify returned an authorization error. Check your app settings and try again.",
+      "authorization_expired": "Spotify rejected the authorization code. Restart setup to get a new code.",
+      "connection_error": "Could not communicate with Spotify. Check network access and try again.",
+      "invalid_credentials": "Spotify rejected the application credentials. Check the client ID and secret in Application credentials.",
+      "invalid_name": "Enter a name for the integration.",
+      "invalid_proxy_host": "Enter a proxy hostname or IP address without a scheme, username, or port.",
+      "invalid_redirect_uri": "Check the exact OAuth redirect URI in the Spotify Developer Dashboard. Use My Home Assistant or an HTTPS callback.",
+      "missing_scopes": "Spotify did not grant all required permissions. Authorize the app again.",
+      "oauth_token_failed": "Spotify could not issue a valid token. Check the OAuth app settings and try again.",
+      "premium_required": "Spotify reported that this request requires Premium. Check the Spotify app owner's subscription and the playback account.",
+      "proxy_auth_failed": "The proxy rejected authentication. Check the username, password, and authentication method.",
+      "proxy_connection_failed": "Could not complete a request through the proxy. Check reachability, protocol, port, and timeout.",
+      "proxy_username_required": "Enter a proxy username when using a proxy password.",
+      "rate_limited": "Spotify rate-limited this request. Wait for the retry interval before trying again.",
+      "region_restricted": "Spotify reported a country or market restriction. Check account and content availability.",
+      "spotify_forbidden": "Spotify denied access. Check the app access tier, authorized users, scopes, and endpoint availability.",
+      "tls_failed": "TLS verification or negotiation failed. Check the Spotify endpoint and the proxy's TLS handling.",
+      "token_expired": "Spotify rejected the access or refresh token. Reauthenticate Spotify Proxy.",
+      "unexpected_response": "Spotify returned an unexpected response. Check the Spotify service and whether the proxy can reach it."
+    }
+  }
+}
