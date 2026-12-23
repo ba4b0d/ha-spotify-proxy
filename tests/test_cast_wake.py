@@ -671,3 +671,181 @@ async def test_options_flow_settings_preserves_cast_token():
     assert res["type"] == FlowResultType.CREATE_ENTRY
     assert entry.title == "Renamed"
     assert entry.data[CAST_TOKEN]["access_token"] == "keep"
+
+
+# ---------------------------------------------------------------------------
+# Task 4: Playback, SpotifyMediaPlayer, and get_devices integration tests
+# ---------------------------------------------------------------------------
+
+
+def _make_fake_waker(targets: list, *, configured: bool = True, wake_device_id: str = "woken-1"):
+    from custom_components.spotify_proxy.cast_wake import CastTarget
+
+    cast_targets = [
+        t if isinstance(t, CastTarget) else CastTarget(t[0], t[1], t[2], None)
+        for t in targets
+    ]
+
+    def resolve_target(selection: str):
+        q = selection.strip().casefold()
+        for t in cast_targets:
+            if t.entity_id and t.entity_id.casefold() == q:
+                return t
+        matches = [t for t in cast_targets if t.friendly_name.casefold() == q]
+        return matches[0] if len(matches) == 1 else None
+
+    async def async_wake(target):
+        if not configured:
+            raise RequestError("cast_auth_required")
+        return wake_device_id
+
+    return SimpleNamespace(
+        configured=configured,
+        available_targets=lambda: list(cast_targets),
+        resolve_target=resolve_target,
+        async_wake=AsyncMock(side_effect=async_wake),
+    )
+
+
+@pytest.mark.asyncio
+async def test_playback_uses_connect_fast_path_when_awake():
+    """If speaker is already in Spotify Connect, Cast wake is not invoked."""
+    from custom_components.spotify_proxy.playback import Playback
+
+    awake_device = SimpleNamespace(
+        device_id="connect-1",
+        name="Xiaomi Smart Speaker",
+        is_restricted=False,
+        is_active=False,
+    )
+    client = SimpleNamespace(
+        get_devices=AsyncMock(return_value=[awake_device]),
+        start_playback=AsyncMock(),
+    )
+    waker = _make_fake_waker([("media_player.xiaomi", "u1", "Xiaomi Smart Speaker")])
+    playback = Playback(client, {}, cast_waker=waker)
+
+    await playback.play("spotify:playlist:1111111111111111111111", "Xiaomi Smart Speaker")
+    waker.async_wake.assert_not_awaited()
+    client.start_playback.assert_awaited_once_with(
+        device_id="connect-1", context_uri="spotify:playlist:1111111111111111111111"
+    )
+
+
+@pytest.mark.asyncio
+async def test_playback_wakes_explicit_cast_target():
+    """Idle Cast target is woken via CastWaker and passed to start_playback."""
+    from custom_components.spotify_proxy.playback import Playback
+
+    client = SimpleNamespace(
+        get_devices=AsyncMock(return_value=[]),
+        start_playback=AsyncMock(),
+    )
+    waker = _make_fake_waker(
+        [("media_player.xiaomi", "u1", "Xiaomi Smart Speaker")],
+        wake_device_id="connect-xiaomi-99",
+    )
+    playback = Playback(client, {}, cast_waker=waker)
+
+    await playback.play("spotify:track:2222222222222222222222", "Xiaomi Smart Speaker")
+    waker.async_wake.assert_awaited_once()
+    client.start_playback.assert_awaited_once_with(
+        device_id="connect-xiaomi-99", uris=["spotify:track:2222222222222222222222"]
+    )
+
+
+@pytest.mark.asyncio
+async def test_playback_auto_wakes_sole_cast_speaker_when_unspecified():
+    """With 0 Connect devices and no default_device, sole Cast speaker auto-wakes; multiple raise choose_playback_device."""
+    from custom_components.spotify_proxy.playback import Playback
+
+    client = SimpleNamespace(
+        get_devices=AsyncMock(return_value=[]),
+        start_playback=AsyncMock(),
+    )
+    sole_waker = _make_fake_waker(
+        [("media_player.xiaomi", "u1", "Xiaomi Smart Speaker")],
+        wake_device_id="connect-sole",
+    )
+    playback = Playback(client, {}, cast_waker=sole_waker)
+    await playback.play("spotify:track:3333333333333333333333")
+    sole_waker.async_wake.assert_awaited_once()
+    client.start_playback.assert_awaited_once_with(
+        device_id="connect-sole", uris=["spotify:track:3333333333333333333333"]
+    )
+
+    multi_waker = _make_fake_waker(
+        [
+            ("media_player.xiaomi", "u1", "Xiaomi Smart Speaker"),
+            ("media_player.nest", "u2", "Nest Mini"),
+        ]
+    )
+    playback_multi = Playback(client, {}, cast_waker=multi_waker)
+    with pytest.raises(RequestError) as err:
+        await playback_multi.play("spotify:track:3333333333333333333333")
+    assert err.value.reason == "choose_playback_device"
+
+
+@pytest.mark.asyncio
+async def test_playback_raises_cast_auth_required_when_unconfigured():
+    """Targeting a local Cast device without Cast auth raises cast_auth_required."""
+    from custom_components.spotify_proxy.playback import Playback
+
+    client = SimpleNamespace(get_devices=AsyncMock(return_value=[]))
+    waker = _make_fake_waker(
+        [("media_player.xiaomi", "u1", "Xiaomi Smart Speaker")], configured=False
+    )
+    playback = Playback(client, {}, cast_waker=waker)
+
+    with pytest.raises(RequestError) as err:
+        await playback.play("spotify:track:4444444444444444444444", "Xiaomi Smart Speaker")
+    assert err.value.reason == "cast_auth_required"
+
+
+@pytest.mark.asyncio
+async def test_playback_transfer_idle_cast_handles_404_gracefully():
+    """Waking an idle Cast speaker via transfer(play=False) ignores 404 when nothing is playing."""
+    from spotifyaio import SpotifyNotFoundError
+    from custom_components.spotify_proxy.playback import Playback
+
+    client = SimpleNamespace(
+        get_devices=AsyncMock(return_value=[]),
+        transfer_to=AsyncMock(side_effect=SpotifyNotFoundError("no active playback")),
+    )
+    waker = _make_fake_waker(
+        [("media_player.xiaomi", "u1", "Xiaomi Smart Speaker")],
+        wake_device_id="connect-xiaomi-idle",
+    )
+    playback = Playback(client, {}, cast_waker=waker)
+
+    # Should NOT raise when waking an idle speaker with play=False
+    await playback.transfer("Xiaomi Smart Speaker", play=False)
+    waker.async_wake.assert_awaited_once()
+    client.transfer_to.assert_awaited_once_with("connect-xiaomi-idle", play=False)
+
+
+def test_media_player_features_and_source_list_with_cast():
+    """Verify source_list and supported_features when only a wakeable Cast speaker exists."""
+    from homeassistant.components.media_player import MediaPlayerEntityFeature
+    from spotifyaio.models import ProductType
+    from custom_components.spotify_proxy.media_player import SpotifyMediaPlayer
+    from custom_components.spotify_proxy.playback import Playback
+
+    coordinator = SimpleNamespace(
+        current_user=SimpleNamespace(user_id="user-1", product=ProductType.PREMIUM),
+        config_entry=SimpleNamespace(title="Spotify Proxy"),
+        data=SimpleNamespace(current_playback=None, position_updated_at=None, playlist=None, dj_playlist=False),
+        last_update_success=True,
+    )
+    device_coordinator = SimpleNamespace(data=[], last_update_success=True)
+    waker = _make_fake_waker(
+        [("media_player.xiaomi", "u1", "Xiaomi Smart Speaker")], configured=True
+    )
+    playback = Playback(SimpleNamespace(), {}, cast_waker=waker)
+    player = SpotifyMediaPlayer(coordinator, device_coordinator, SimpleNamespace(), playback)
+
+    assert player.source_list == ["Xiaomi Smart Speaker"]
+    features = player.supported_features
+    assert MediaPlayerEntityFeature.SELECT_SOURCE in features
+    assert MediaPlayerEntityFeature.PLAY_MEDIA in features
+    assert MediaPlayerEntityFeature.PLAY not in features

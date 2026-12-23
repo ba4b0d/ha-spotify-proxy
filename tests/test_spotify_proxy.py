@@ -645,8 +645,14 @@ async def test_cast_inventory_and_disconnected_device(hass, upgraded_entry):
     result = await hass.services.async_call(
         DOMAIN, "get_devices", data, blocking=True, return_response=True
     )
+    assert result["cast_wake_configured"] is False
     assert result["chromecast"] == [
-        {"entity_id": cast.entity_id, "name": "Xiaomi speaker", "available": True}
+        {
+            "entity_id": cast.entity_id,
+            "name": "Xiaomi speaker",
+            "available": True,
+            "wakeable": False,
+        }
     ]
     assert result["spotify_connect"] == []
     before = len(endpoint.requests)

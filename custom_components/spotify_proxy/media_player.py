@@ -172,6 +172,13 @@ class SpotifyMediaPlayer(SpotifyEntity, MediaPlayerEntity):
         """Return the current playback."""
         return self.coordinator.data.current_playback
 
+    def _wakeable_cast_names(self) -> list[str]:
+        """Return local Cast speaker names that can be cold-started."""
+        waker = getattr(self.playback, "cast_waker", None)
+        if waker is None or not waker.configured:
+            return []
+        return [target.friendly_name for target in waker.available_targets()]
+
     @property
     @override
     def supported_features(self) -> MediaPlayerEntityFeature:
@@ -185,12 +192,17 @@ class SpotifyMediaPlayer(SpotifyEntity, MediaPlayerEntity):
         available = (
             controllable(self.devices.data) if self.devices.last_update_success else []
         )
+        wakeable_cast = self._wakeable_cast_names()
         if available:
             features |= (
                 MediaPlayerEntityFeature.SELECT_SOURCE
                 | MediaPlayerEntityFeature.PLAY
                 | MediaPlayerEntityFeature.PLAY_MEDIA
             )
+        elif wakeable_cast:
+            features |= MediaPlayerEntityFeature.SELECT_SOURCE
+            if self.playback.default_device or len(wakeable_cast) == 1:
+                features |= MediaPlayerEntityFeature.PLAY_MEDIA
         if playback and not playback.device.is_restricted:
             features |= (
                 PLAYBACK_FEATURES
@@ -347,10 +359,18 @@ class SpotifyMediaPlayer(SpotifyEntity, MediaPlayerEntity):
         """Return a list of source devices."""
         # Spotify returns the devices in no particular order. Sort them so an
         # unchanged set of devices does not read as a capability change.
-        if not self.devices.last_update_success:
-            return []
-        devices = controllable(self.devices.data)
-        return sorted(device_label(device, devices) for device in devices)
+        devices = (
+            controllable(self.devices.data) if self.devices.last_update_success else []
+        )
+        labels = [device_label(device, devices) for device in devices]
+        seen = {label.casefold() for label in labels} | {
+            device.name.casefold() for device in devices
+        }
+        for name in self._wakeable_cast_names():
+            if name.casefold() not in seen:
+                labels.append(name)
+                seen.add(name.casefold())
+        return sorted(labels)
 
     @property
     @override

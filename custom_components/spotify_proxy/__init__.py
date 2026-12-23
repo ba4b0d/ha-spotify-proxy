@@ -8,6 +8,8 @@ from homeassistant.helpers.config_entry_oauth2_flow import (
     async_get_config_entry_implementation,
 )
 from .application_credentials import SpotifyOAuthImplementation
+from .cast_auth import CastAuthManager
+from .cast_wake import CastWaker
 from .client import SpotifyProxyClient
 from .const import DOMAIN, SPOTIFY_SCOPES
 from .coordinator import (
@@ -41,14 +43,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: SpotifyConfigEntry) -> N
     http_session = create_session(
         settings, on_unauthorized=lambda: entry.async_start_reauth_if_available(hass)
     )
+    cast_http_session = create_session(settings)
 
     async def close_on_shutdown(event: Event) -> None:
         await http_session.close()
+        await cast_http_session.close()
 
     entry.async_on_unload(
         hass.bus.async_listen_once(EVENT_HOMEASSISTANT_CLOSE, close_on_shutdown)
     )
     entry.async_on_unload(http_session.close)
+    entry.async_on_unload(cast_http_session.close)
     implementation.session = http_session
     session = OAuth2Session(hass, entry, implementation)
 
@@ -77,8 +82,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: SpotifyConfigEntry) -> N
     await coordinator.async_config_entry_first_refresh()
     devices = SpotifyDeviceCoordinator(hass, entry, spotify)
     await devices.async_config_entry_first_refresh()
+    cast_auth = CastAuthManager(hass, entry, cast_http_session)
+    cast_waker = CastWaker(hass, cast_auth, spotify)
     entry.runtime_data = SpotifyData(
-        coordinator, session, devices, http_session, Playback(spotify, entry.options)
+        coordinator,
+        session,
+        devices,
+        http_session,
+        Playback(spotify, entry.options, cast_waker=cast_waker),
+        cast_http_session,
+        cast_waker,
     )
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)

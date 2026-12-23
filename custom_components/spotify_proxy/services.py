@@ -120,8 +120,10 @@ def async_register_actions(hass: HomeAssistant) -> None:
         playback = await runtime(call)
         devices = await playback.client.get_devices()
         eligible = controllable(devices)
+        wake_configured = bool(playback.cast_waker and playback.cast_waker.configured)
         return {
             "default_device": playback.default_device,
+            "cast_wake_configured": wake_configured,
             "spotify_connect": [
                 {
                     "id": device.device_id,
@@ -133,7 +135,7 @@ def async_register_actions(hass: HomeAssistant) -> None:
                 }
                 for device in devices
             ],
-            "chromecast": cast_devices(hass),
+            "chromecast": cast_devices(hass, wake_configured=wake_configured),
         }
 
     actions: tuple[tuple[str, Any, dict, SupportsResponse], ...] = (

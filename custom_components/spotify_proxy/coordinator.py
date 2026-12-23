@@ -26,6 +26,7 @@ from homeassistant.helpers.config_entry_oauth2_flow import OAuth2Session
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
+from .cast_wake import CastWaker
 from .const import DOMAIN
 from .playback import Playback
 from .transport import RequestError
@@ -45,6 +46,8 @@ class SpotifyData:
     devices: SpotifyDeviceCoordinator
     http_session: ClientSession
     playback: Playback
+    cast_http_session: ClientSession | None = None
+    cast_waker: CastWaker | None = None
 
 
 UPDATE_INTERVAL = timedelta(seconds=30)
