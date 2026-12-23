@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0
+
+- Added optional Chromecast wake-up (cold-start) using a refreshable first-party PKCE Cast authorization flow routed through the configured SOCKS5/HTTP proxy.
+- Added `CastWaker` and `SpotifyCastController` (`CC32E753` / `getInfo` + `addUser`) reusing Home Assistant's Google Cast discovery to wake idle speakers (such as Xiaomi Smart Speaker) into Spotify Connect.
+- Integrated wakeable Cast speakers into `Playback`, `SpotifyMediaPlayer` (`source_list` and `supported_features`), `spotify_proxy.get_devices`, and the Lovelace dashboard card.
+- Preserved stored Cast authorization across primary account reauthentication and reconfiguration.
+
 ## 1.2.0
 
 - Added Spotify catalog search, play-by-name, play-by-URI, device selection and transfer, and queue actions.

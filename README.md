@@ -1,6 +1,6 @@
 # Spotify Proxy for Home Assistant
 
-Spotify Proxy 1.2.0 is a standalone custom integration for Home Assistant Core 2026.11.1 or later. Search the Spotify catalog, browse your library, and start playback on an available Spotify Connect device from Home Assistant. The integration uses a dedicated async HTTP session for the Spotify Web API, OAuth token exchange and refresh, and current-track artwork fetched by Home Assistant. When enabled, the proxy is required for those connections.
+Spotify Proxy 1.3.0 is a standalone custom integration for Home Assistant Core 2026.11.1 or later. Search the Spotify catalog, browse your library, and start playback on an available Spotify Connect device from Home Assistant. The integration uses a dedicated async HTTP session for the Spotify Web API, OAuth token exchange and refresh, and current-track artwork fetched by Home Assistant. When enabled, the proxy is required for those connections.
 
 The browser opens Spotify's normal sign-in page and follows Home Assistant's OAuth callback. Spotify Connect devices stream through their own network connections, and media browser thumbnails returned as external URLs load in the frontend.
 
