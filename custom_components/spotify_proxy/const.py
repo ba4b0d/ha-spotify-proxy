@@ -6,6 +6,18 @@ from homeassistant.components.media_player import MediaType
 
 DOMAIN = "spotify_proxy"
 DEFAULT_DEVICE = "default_device"
+CAST_TOKEN = "cast_token"
+
+CAST_CLIENT_ID = "65b708073fc0480ea92a077233ca87bd"
+CAST_REDIRECT_URI = "http://127.0.0.1:5588/login"
+CAST_SCOPES = (
+    "streaming",
+    "app-remote-control",
+    "user-read-playback-state",
+    "user-modify-playback-state",
+)
+SPCLIENT_HOST = "spclient.wg.spotify.com"
+DEVICE_AUTH_URL = f"https://{SPCLIENT_HOST}/device-auth/v1/refresh"
 
 LOGGER = logging.getLogger(__package__)
 
