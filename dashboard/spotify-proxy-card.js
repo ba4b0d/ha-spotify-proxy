@@ -196,18 +196,31 @@ class SpotifyProxyCard extends HTMLElement {
   }
 
   async loadDevices() {
-    const { spotify_connect, chromecast } = await this.action("get_devices", {}, true);
+    const { spotify_connect, chromecast, cast_wake_configured } = await this.action("get_devices", {}, true);
     const select = this.$("#device");
     const selected = this.device;
     select.replaceChildren(new Option("Default or active", ""));
+    const connectNames = new Set();
     for (const device of spotify_connect) {
-      if (device.controllable) select.add(new Option(device.label, device.id));
+      if (device.controllable) {
+        select.add(new Option(device.label, device.id));
+        connectNames.add(device.name.toLowerCase());
+      }
+    }
+    if (cast_wake_configured) {
+      for (const device of chromecast) {
+        if (device.wakeable && !connectNames.has(device.name.toLowerCase())) {
+          select.add(new Option(`${device.name} (Cast)`, device.entity_id || device.name));
+        }
+      }
     }
     select.value = [...select.options].some((option) => option.value === selected) ? selected : "";
     this.$("#transfer").disabled = !this.device;
     if (select.options.length === 1) {
       this.$("#status").textContent = chromecast.some((device) => device.available)
-        ? "Cast devices found on the LAN. Start Spotify on a receiver before choosing it in Connect."
+        ? (cast_wake_configured
+          ? "No wakeable Chromecast or Spotify Connect devices found."
+          : "Cast devices found on the LAN. Authorize Cast wake-up in Spotify Proxy options or start Spotify on the speaker.")
         : "No available Spotify Connect devices.";
     }
   }

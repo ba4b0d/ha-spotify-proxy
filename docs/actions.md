@@ -10,10 +10,10 @@ Run these from Developer Tools → Actions, automations, or scripts. Use `data.e
 | `spotify_proxy.select_device` | `device` | Transfers current context without forcing playback to start. Spotify may continue already-playing audio. |
 | `spotify_proxy.transfer_playback` | `device`, optional `play` | Transfers current or resumable playback. `play` defaults to `true`. |
 | `spotify_proxy.add_to_queue` | `uri`, optional `device` | Adds a track or episode to an active queue. If provided, the device must be the active player. |
-| `spotify_proxy.get_devices` | None beyond `entity_id` | Returns `spotify_connect`, `chromecast` and `default_device`. Cast entries describe local discovery. Use Connect entries with `controllable: true` as playback targets. |
+| `spotify_proxy.get_devices` | None beyond `entity_id` | Returns `spotify_connect`, `chromecast`, `cast_wake_configured` and `default_device`. When Cast wake-up authorization is enabled, available Cast entries have `wakeable: true` and can be targeted directly by friendly name or Cast `entity_id`. |
 | `spotify_proxy.get_queue` | None beyond `entity_id` | Returns `currently_playing` and the upcoming `queue`. |
 
-Use an exact Spotify Connect name (case-insensitive) or device ID. If names repeat, use the ID from `get_devices`. IDs can change when Spotify reconnects a device. New playback chooses an explicit target, then your configured default, then the active or sole usable device. If a configured target has disappeared, Spotify Proxy reports the failure and leaves other devices alone. Native Play resumes the active or sole usable device.
+Use an exact Spotify Connect name (case-insensitive), device ID, or — when Cast wake-up is configured — a Chromecast friendly name or Cast `entity_id` (for example `media_player.xiaomi_smart_speaker`). If names repeat, use the ID from `get_devices` or the Cast `entity_id`. New playback chooses an explicit target, then your configured default, then the active or sole usable Connect device, or the sole wakeable Cast speaker if no Connect devices are online. If a configured target has disappeared, Spotify Proxy reports the failure and leaves other devices alone. Native Play resumes the active or sole usable Connect device.
 
 ```yaml
 - action: spotify_proxy.search
