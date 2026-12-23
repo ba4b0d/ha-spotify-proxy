@@ -7,9 +7,8 @@ from homeassistant.helpers.config_entry_oauth2_flow import (
     OAuth2Session,
     async_get_config_entry_implementation,
 )
-from spotifyaio import SpotifyClient
-
 from .application_credentials import SpotifyOAuthImplementation
+from .client import SpotifyProxyClient
 from .const import DOMAIN, SPOTIFY_SCOPES
 from .coordinator import (
     SpotifyConfigEntry,
@@ -18,8 +17,16 @@ from .coordinator import (
     SpotifyDeviceCoordinator,
 )
 from .transport import RequestError, create_session, settings_for
+from .playback import Playback
+from .services import async_register_actions
 
 PLATFORMS = [Platform.MEDIA_PLAYER]
+
+
+async def async_setup(hass: HomeAssistant, config: dict) -> bool:
+    """Register actions independently of which account is currently loaded."""
+    async_register_actions(hass)
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: SpotifyConfigEntry) -> None:
@@ -57,7 +64,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SpotifyConfigEntry) -> N
             translation_domain=DOMAIN, translation_key="missing_scopes"
         )
 
-    spotify = SpotifyClient(http_session, request_timeout=settings["timeout"] + 1)
+    spotify = SpotifyProxyClient(http_session, request_timeout=settings["timeout"] + 1)
     spotify.authenticate(session.token[CONF_ACCESS_TOKEN])
 
     async def refresh_token() -> str:
@@ -70,7 +77,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: SpotifyConfigEntry) -> N
     await coordinator.async_config_entry_first_refresh()
     devices = SpotifyDeviceCoordinator(hass, entry, spotify)
     await devices.async_config_entry_first_refresh()
-    entry.runtime_data = SpotifyData(coordinator, session, devices, http_session)
+    entry.runtime_data = SpotifyData(
+        coordinator, session, devices, http_session, Playback(spotify, entry.options)
+    )
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 

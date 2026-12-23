@@ -10,7 +10,7 @@ import time
 from types import SimpleNamespace
 
 from aiohttp_socks import ProxyConnector
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlsplit
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
@@ -26,7 +26,9 @@ from homeassistant.components.application_credentials import (
     async_import_client_credential,
 )
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_entry_oauth2_flow, http
+from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 
 from custom_components.spotify_proxy import transport
@@ -89,6 +91,20 @@ PROFILE = {
     "type": "user",
     "uri": "spotify:user:test-user",
 }
+CATALOG_ITEMS = {
+    kind: {"uri": f"spotify:{kind}:{str(index) * 22}", "name": f"Test {kind}"}
+    for index, kind in enumerate(("track", "artist", "album", "playlist"), 1)
+}
+TEST_DEVICE = {
+    "id": "speaker-test",
+    "name": "Xiaomi speaker",
+    "type": "CastAudio",
+    "is_active": False,
+    "is_private_session": False,
+    "is_restricted": False,
+    "volume_percent": 45,
+    "supports_volume": True,
+}
 
 
 class SpotifyEndpoint:
@@ -100,6 +116,9 @@ class SpotifyEndpoint:
         self.requests = []
         self.failure = None
         self.http_status = None
+        self.devices = []
+        self.playback = None
+        self.library = []
 
     async def handle(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
@@ -142,10 +161,11 @@ class SpotifyEndpoint:
                     line.split(": ", 1) for line in raw_headers[1:] if line
                 )
             }
-            body = parse_qs(
-                (
-                    await reader.readexactly(int(headers.get("content-length", "0")))
-                ).decode()
+            raw_body = await reader.readexactly(int(headers.get("content-length", "0")))
+            body = (
+                json.loads(raw_body)
+                if raw_body and headers.get("content-type") == "application/json"
+                else parse_qs(raw_body.decode())
             )
             self.requests.append(
                 (target, method, path, headers.get("authorization"), body)
@@ -179,11 +199,24 @@ class SpotifyEndpoint:
         if path == "/v1/me":
             return 200, PROFILE
         if path == "/v1/me/player/devices":
-            return 200, {"devices": []}
+            return 200, {"devices": self.devices}
+        if path.startswith("/v1/me/player?additional_types=") and self.playback:
+            return 200, self.playback
+        if path == "/v1/me/player/queue":
+            return 200, {
+                "currently_playing": CATALOG_ITEMS["track"],
+                "queue": [CATALOG_ITEMS["track"]],
+            }
+        if path.startswith("/v1/search?"):
+            query = parse_qs(urlsplit(path).query)
+            return 200, {
+                f"{kind}s": {"items": [None, CATALOG_ITEMS[kind]]}
+                for kind in query["type"][0].split(",")
+            }
         if path == "/v1/me/playlists?limit=48":
             return 200, {
                 "href": "",
-                "items": [],
+                "items": self.library,
                 "limit": 48,
                 "next": None,
                 "offset": 0,
@@ -442,3 +475,255 @@ async def test_options_preserve_password_and_rename(hass):
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert entry.title == "New name"
     assert entry.options["proxy_password"] == "stored"
+
+
+@pytest.fixture
+async def upgraded_entry(hass, proxy):
+    """Load unchanged v1.0.0 entry data and options against the 1.2.0 code."""
+    endpoint, settings = proxy
+    assert await async_setup_component(hass, "application_credentials", {})
+    await async_import_client_credential(
+        hass, DOMAIN, ClientCredential("client", "secret"), "test-app"
+    )
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Spotify Proxy",
+        unique_id="test-user",
+        version=1,
+        data={
+            "auth_implementation": "test-app",
+            "token": {**TOKEN, "expires_at": time.time() + 3600},
+        },
+        options=settings,
+    )
+    entry.add_to_hass(hass)
+    registry = er.async_get(hass)
+    previous = registry.async_get_or_create(
+        "media_player",
+        DOMAIN,
+        "test-user",
+        suggested_object_id="existing_spotify",
+        config_entry=entry,
+    )
+    endpoint.devices = [dict(TEST_DEVICE)]
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    yield entry, endpoint, previous.entity_id, settings
+    if entry.state is config_entries.ConfigEntryState.LOADED:
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_upgrade_preserves_registry_and_native_browse(hass, upgraded_entry):
+    """The old registry entry and settings load and expose Spotify's playlists."""
+    entry, endpoint, entity_id, settings = upgraded_entry
+    assert hass.states.get(entity_id)
+    assert entry.options == settings
+    assert entry.unique_id == "test-user"
+    endpoint.library = [
+        {
+            **CATALOG_ITEMS["playlist"],
+            "id": "4" * 22,
+            "type": "playlist",
+            "collaborative": False,
+            "description": None,
+            "external_urls": {},
+            "images": [],
+            "owner": {
+                "display_name": "Test Owner",
+                "external_urls": {},
+                "href": "",
+                "id": "owner",
+                "type": "user",
+                "uri": "spotify:user:owner",
+            },
+            "public": True,
+        }
+    ]
+    result = await hass.services.async_call(
+        "media_player",
+        "browse_media",
+        {
+            "entity_id": entity_id,
+            "media_content_type": "spotify://current_user_playlists",
+            "media_content_id": "current_user_playlists",
+        },
+        blocking=True,
+        return_response=True,
+    )
+    assert result[entity_id].children[0].title == "Test playlist"
+    assert result[entity_id].children[0].can_play
+
+
+async def test_search_play_and_transfer(hass, upgraded_entry):
+    """Public Web API can start content on an idle, available Connect receiver."""
+    _, endpoint, entity_id, _ = upgraded_entry
+
+    async def call(service, data, response=False):
+        return await hass.services.async_call(
+            DOMAIN,
+            service,
+            {"entity_id": entity_id, **data},
+            blocking=True,
+            return_response=response,
+        )
+
+    result = await call("search", {"query": "آهنگ", "limit": 4}, True)
+    assert [item["type"] for item in result["results"]] == [
+        "track",
+        "artist",
+        "album",
+        "playlist",
+    ]
+    searched = next(
+        path for _, _, path, _, _ in endpoint.requests if path.startswith("/v1/search?")
+    )
+    assert parse_qs(urlsplit(searched).query)["q"] == ["آهنگ"]
+
+    await call("play_by_name", {"query": "Test song", "device": "Xiaomi speaker"})
+    await call(
+        "play_uri",
+        {"uri": "https://open.spotify.com/album/" + "3" * 22 + "?si=ignored"},
+    )
+    await call("play_uri", {"uri": CATALOG_ITEMS["playlist"]["uri"]})
+    starts = [
+        (path, body)
+        for _, method, path, _, body in endpoint.requests
+        if method == "PUT"
+    ]
+    assert starts == [
+        (
+            "/v1/me/player/play?device_id=speaker-test",
+            {"position_ms": 0, "uris": [CATALOG_ITEMS["track"]["uri"]]},
+        ),
+        (
+            "/v1/me/player/play?device_id=speaker-test",
+            {"position_ms": 0, "context_uri": CATALOG_ITEMS["album"]["uri"]},
+        ),
+        (
+            "/v1/me/player/play?device_id=speaker-test",
+            {"position_ms": 0, "context_uri": CATALOG_ITEMS["playlist"]["uri"]},
+        ),
+    ]
+    await call("select_device", {"device": "speaker-test"})
+    await call("transfer_playback", {"device": "Xiaomi speaker"})
+    assert [
+        body
+        for _, method, path, _, body in endpoint.requests
+        if method == "PUT" and path == "/v1/me/player"
+    ] == [
+        {"device_ids": ["speaker-test"], "play": False},
+        {"device_ids": ["speaker-test"], "play": True},
+    ]
+    native = await hass.services.async_call(
+        "media_player",
+        "search_media",
+        {
+            "entity_id": entity_id,
+            "search_query": "Album",
+            "media_content_type": "album",
+        },
+        blocking=True,
+        return_response=True,
+    )
+    assert native[entity_id].result[0].media_content_id == CATALOG_ITEMS["album"]["uri"]
+
+
+async def test_cast_inventory_and_disconnected_device(hass, upgraded_entry):
+    """Discovered local Cast hardware is not treated as an authenticated Connect target."""
+    _, endpoint, entity_id, _ = upgraded_entry
+    registry = er.async_get(hass)
+    cast = registry.async_get_or_create("media_player", "cast", "xiaomi-uuid")
+    hass.states.async_set(cast.entity_id, "idle", {"friendly_name": "Xiaomi speaker"})
+    endpoint.devices = []
+    data = {"entity_id": entity_id}
+    result = await hass.services.async_call(
+        DOMAIN, "get_devices", data, blocking=True, return_response=True
+    )
+    assert result["chromecast"] == [
+        {"entity_id": cast.entity_id, "name": "Xiaomi speaker", "available": True}
+    ]
+    assert result["spotify_connect"] == []
+    before = len(endpoint.requests)
+    with pytest.raises(ServiceValidationError) as error:
+        await hass.services.async_call(
+            DOMAIN,
+            "play_uri",
+            {**data, "uri": CATALOG_ITEMS["track"]["uri"], "device": "Xiaomi speaker"},
+            blocking=True,
+        )
+    assert error.value.translation_key == "device_not_available"
+    assert len(endpoint.requests) == before + 1
+    assert endpoint.requests[-1][2] == "/v1/me/player/devices"
+
+
+async def test_native_player_controls_and_queue(hass, upgraded_entry, monkeypatch):
+    """Home Assistant entity controls and queue management use the proxied Web API."""
+    entry, endpoint, entity_id, _ = upgraded_entry
+    monkeypatch.setattr(
+        "custom_components.spotify_proxy.media_player.AFTER_REQUEST_SLEEP", 0
+    )
+    active = {**TEST_DEVICE, "is_active": True}
+    endpoint.devices = [active]
+    endpoint.playback = {
+        "context": None,
+        "progress_ms": 5000,
+        "is_playing": True,
+        "item": None,
+        "currently_playing_type": "track",
+        "device": active,
+        "shuffle_state": False,
+        "repeat_state": "off",
+    }
+    await entry.runtime_data.coordinator.async_refresh()
+    await hass.async_block_till_done()
+    for service, data in (
+        ("media_play", {}),
+        ("media_pause", {}),
+        ("media_next_track", {}),
+        ("media_previous_track", {}),
+        ("media_seek", {"seek_position": 30}),
+        ("volume_set", {"volume_level": 0.6}),
+        ("shuffle_set", {"shuffle": True}),
+        ("repeat_set", {"repeat": "all"}),
+    ):
+        await hass.services.async_call(
+            "media_player", service, {"entity_id": entity_id, **data}, blocking=True
+        )
+    queued = await hass.services.async_call(
+        DOMAIN,
+        "get_queue",
+        {"entity_id": entity_id},
+        blocking=True,
+        return_response=True,
+    )
+    assert queued["queue"][0]["uri"] == CATALOG_ITEMS["track"]["uri"]
+    await hass.services.async_call(
+        DOMAIN,
+        "add_to_queue",
+        {"entity_id": entity_id, "uri": CATALOG_ITEMS["track"]["uri"]},
+        blocking=True,
+    )
+    paths = {
+        urlsplit(path).path.rsplit("/", 1)[-1]
+        for _, method, path, _, _ in endpoint.requests
+        if method in {"POST", "PUT"}
+    }
+    assert {
+        "play",
+        "pause",
+        "next",
+        "previous",
+        "seek",
+        "volume",
+        "shuffle",
+        "repeat",
+        "queue",
+    } <= paths
+    assert (
+        next(
+            body
+            for _, method, path, _, body in endpoint.requests
+            if method == "PUT" and path.endswith("play?device_id=speaker-test")
+        )
+        == {}
+    )

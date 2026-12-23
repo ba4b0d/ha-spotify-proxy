@@ -58,11 +58,13 @@
           "proxy_password": "Proxy password",
           "clear_proxy_password": "Clear saved proxy password",
           "timeout": "Connection timeout in seconds",
-          "test_connection": "Test connection before continuing"
+          "test_connection": "Test connection before continuing",
+          "default_device": "Default Spotify Connect device"
         },
         "data_description": {
           "proxy_password": "Leave blank to retain a saved password.",
-          "test_connection": "Check the Spotify API and token endpoints without sending Spotify account credentials."
+          "test_connection": "Check the Spotify API and token endpoints without sending Spotify account credentials.",
+          "default_device": "Enter the device name or ID. Leave blank to use the active or sole available device."
         }
       }
     },
@@ -154,6 +156,39 @@
     },
     "unexpected_response": {
       "message": "Spotify returned an unexpected response. Check the Spotify service and whether the proxy can reach it."
+    },
+    "invalid_spotify_uri": {
+      "message": "Use a Spotify URI or an open.spotify.com share link for a track, album, artist, playlist, show or episode."
+    },
+    "no_search_results": {
+      "message": "Spotify found no matching results. Try a more specific name or a different media type."
+    },
+    "ambiguous_device": {
+      "message": "More than one device has this name. Use the Spotify device ID from Get playback devices."
+    },
+    "device_not_available": {
+      "message": "The requested device is unavailable in Spotify Connect. Open Spotify on the device or choose another target."
+    },
+    "choose_playback_device": {
+      "message": "Choose a playback device or set a default in Spotify Proxy options."
+    },
+    "no_playback_device": {
+      "message": "Spotify has no available device for this request. A signed-in Spotify Connect device must be online."
+    },
+    "device_or_media_unavailable": {
+      "message": "Spotify could not start playback. Check the target device and whether the content is available."
+    },
+    "queue_item_required": {
+      "message": "Spotify queues accept individual tracks or episodes."
+    },
+    "select_account": {
+      "message": "More than one Spotify Proxy account is loaded. Select the corresponding media player."
+    },
+    "account_unavailable": {
+      "message": "This Spotify Proxy media player is unavailable or you do not have permission to control it."
+    },
+    "queue_next_unsupported": {
+      "message": "Spotify allows appending to the queue. Choose Add to queue or play the item now."
     }
   },
   "options": {
@@ -171,11 +206,13 @@
           "proxy_password": "Proxy password",
           "clear_proxy_password": "Clear saved proxy password",
           "timeout": "Connection timeout in seconds",
-          "test_connection": "Test connection before continuing"
+          "test_connection": "Test connection before continuing",
+          "default_device": "Default Spotify Connect device"
         },
         "data_description": {
           "proxy_password": "Leave blank to retain a saved password.",
-          "test_connection": "Check the Spotify API and token endpoints without sending Spotify account credentials."
+          "test_connection": "Check the Spotify API and token endpoints without sending Spotify account credentials.",
+          "default_device": "Enter the device name or ID. Leave blank to use the active or sole available device."
         }
       }
     },

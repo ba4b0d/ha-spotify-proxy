@@ -27,6 +27,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
+from .playback import Playback
 from .transport import RequestError
 
 _LOGGER = logging.getLogger(__name__)
@@ -43,6 +44,7 @@ class SpotifyData:
     session: OAuth2Session
     devices: SpotifyDeviceCoordinator
     http_session: ClientSession
+    playback: Playback
 
 
 UPDATE_INTERVAL = timedelta(seconds=30)
@@ -215,7 +217,7 @@ class SpotifyDeviceCoordinator(DataUpdateCoordinator[list[Device]]):
             _LOGGER,
             config_entry=config_entry,
             name=f"{config_entry.title} Devices",
-            update_interval=timedelta(minutes=5),
+            update_interval=timedelta(seconds=60),
         )
         self._client = client
 

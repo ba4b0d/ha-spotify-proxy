@@ -22,17 +22,22 @@ from homeassistant.components.media_player import (
     ATTR_MEDIA_ENQUEUE,
     BrowseError,
     BrowseMedia,
+    MediaClass,
     MediaPlayerEnqueue,
     MediaPlayerEntity,
     MediaPlayerEntityFeature,
     MediaPlayerState,
     MediaType,
     RepeatMode,
+    SearchError,
+    SearchMedia,
+    SearchMediaQuery,
 )
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .browse_media import async_browse_media_internal
+from .client import SEARCH_TYPES
 from .const import (
     DOMAIN,
     MEDIA_PLAYER_PREFIX,
@@ -45,22 +50,22 @@ from .coordinator import (
     SpotifyDeviceCoordinator,
 )
 from .entity import SpotifyEntity
+from .playback import Playback, controllable, device_label
 from .transport import RequestError
 
 _LOGGER = logging.getLogger(__name__)
 
-SUPPORT_SPOTIFY = (
-    MediaPlayerEntityFeature.BROWSE_MEDIA
-    | MediaPlayerEntityFeature.NEXT_TRACK
+LIBRARY_FEATURES = (
+    MediaPlayerEntityFeature.BROWSE_MEDIA | MediaPlayerEntityFeature.SEARCH_MEDIA
+)
+PLAYBACK_FEATURES = (
+    MediaPlayerEntityFeature.NEXT_TRACK
     | MediaPlayerEntityFeature.PAUSE
-    | MediaPlayerEntityFeature.PLAY
-    | MediaPlayerEntityFeature.PLAY_MEDIA
     | MediaPlayerEntityFeature.PREVIOUS_TRACK
     | MediaPlayerEntityFeature.REPEAT_SET
     | MediaPlayerEntityFeature.SEEK
-    | MediaPlayerEntityFeature.SELECT_SOURCE
     | MediaPlayerEntityFeature.SHUFFLE_SET
-    | MediaPlayerEntityFeature.VOLUME_SET
+    | MediaPlayerEntityFeature.MEDIA_ENQUEUE
 )
 
 REPEAT_MODE_MAPPING_TO_HA = {
@@ -87,6 +92,7 @@ async def async_setup_entry(
         data.coordinator,
         data.devices,
         data.http_session,
+        data.playback,
     )
     async_add_entities([spotify])
 
@@ -129,11 +135,13 @@ class SpotifyMediaPlayer(SpotifyEntity, MediaPlayerEntity):
         coordinator: SpotifyCoordinator,
         device_coordinator: SpotifyDeviceCoordinator,
         http_session: ClientSession,
+        playback: Playback,
     ) -> None:
         """Initialize."""
         super().__init__(coordinator)
         self.devices = device_coordinator
         self._http_session = http_session
+        self.playback = playback
         self._attr_unique_id = coordinator.current_user.user_id
 
     @override
@@ -171,12 +179,27 @@ class SpotifyMediaPlayer(SpotifyEntity, MediaPlayerEntity):
         # Spotify omits the product for some apps; only restrict known non-premium
         product = self.coordinator.current_user.product
         if product is not None and product != ProductType.PREMIUM:
-            return MediaPlayerEntityFeature(0)
-        if not self.currently_playing or self.currently_playing.device.is_restricted:
-            return MediaPlayerEntityFeature.SELECT_SOURCE
-        if not self.currently_playing.device.supports_volume:
-            return SUPPORT_SPOTIFY & ~MediaPlayerEntityFeature.VOLUME_SET
-        return SUPPORT_SPOTIFY
+            return LIBRARY_FEATURES
+        features = LIBRARY_FEATURES
+        playback = self.currently_playing
+        available = (
+            controllable(self.devices.data) if self.devices.last_update_success else []
+        )
+        if available:
+            features |= (
+                MediaPlayerEntityFeature.SELECT_SOURCE
+                | MediaPlayerEntityFeature.PLAY
+                | MediaPlayerEntityFeature.PLAY_MEDIA
+            )
+        if playback and not playback.device.is_restricted:
+            features |= (
+                PLAYBACK_FEATURES
+                | MediaPlayerEntityFeature.PLAY
+                | MediaPlayerEntityFeature.PLAY_MEDIA
+            )
+            if playback.device.supports_volume:
+                features |= MediaPlayerEntityFeature.VOLUME_SET
+        return features
 
     @property
     @override
@@ -315,7 +338,8 @@ class SpotifyMediaPlayer(SpotifyEntity, MediaPlayerEntity):
         """Return the current playback device."""
         if not self.currently_playing:
             return None
-        return self.currently_playing.device.name
+        current = self.currently_playing.device
+        return device_label(current, controllable(self.devices.data))
 
     @property
     @override
@@ -323,7 +347,10 @@ class SpotifyMediaPlayer(SpotifyEntity, MediaPlayerEntity):
         """Return a list of source devices."""
         # Spotify returns the devices in no particular order. Sort them so an
         # unchanged set of devices does not read as a capability change.
-        return sorted(device.name for device in self.devices.data)
+        if not self.devices.last_update_success:
+            return []
+        devices = controllable(self.devices.data)
+        return sorted(device_label(device, devices) for device in devices)
 
     @property
     @override
@@ -351,7 +378,7 @@ class SpotifyMediaPlayer(SpotifyEntity, MediaPlayerEntity):
     @override
     async def async_media_play(self) -> None:
         """Start or resume playback."""
-        await self.coordinator.client.start_playback()
+        await self.playback.resume()
 
     @async_refresh_after
     @override
@@ -388,6 +415,8 @@ class SpotifyMediaPlayer(SpotifyEntity, MediaPlayerEntity):
         enqueue: MediaPlayerEnqueue = kwargs.get(
             ATTR_MEDIA_ENQUEUE, MediaPlayerEnqueue.REPLACE
         )
+        if enqueue == MediaPlayerEnqueue.NEXT:
+            raise RequestError("queue_next_unsupported")
 
         kwargs = {}
 
@@ -409,9 +438,6 @@ class SpotifyMediaPlayer(SpotifyEntity, MediaPlayerEntity):
             _LOGGER.error("Media type %s is not supported", media_type)
             return
 
-        if not self.currently_playing and self.devices.data:
-            kwargs["device_id"] = self.devices.data[0].device_id
-
         if enqueue == MediaPlayerEnqueue.ADD:
             if media_type not in {
                 MediaType.TRACK,
@@ -421,23 +447,16 @@ class SpotifyMediaPlayer(SpotifyEntity, MediaPlayerEntity):
                 raise ValueError(
                     f"Media type {media_type} is not supported when enqueue is ADD"
                 )
-            await self.coordinator.client.add_to_queue(
-                media_id, kwargs.get("device_id")
-            )
+            await self.playback.enqueue(media_id)
             return
 
-        await self.coordinator.client.start_playback(**kwargs)
+        await self.playback.start(**kwargs)
 
     @async_refresh_after
     @override
     async def async_select_source(self, source: str) -> None:
         """Select playback device."""
-        for device in self.devices.data:
-            if device.name == source:
-                if TYPE_CHECKING:
-                    assert device.device_id is not None
-                await self.coordinator.client.transfer_playback(device.device_id)
-                return
+        await self.playback.transfer(source, play=False)
 
     @async_refresh_after
     @override
@@ -462,7 +481,7 @@ class SpotifyMediaPlayer(SpotifyEntity, MediaPlayerEntity):
         """Implement the websocket media browsing helper."""
 
         try:
-            return await async_browse_media_internal(
+            result = await async_browse_media_internal(
                 self.hass,
                 self.coordinator.client,
                 media_content_type,
@@ -472,6 +491,51 @@ class SpotifyMediaPlayer(SpotifyEntity, MediaPlayerEntity):
             raise BrowseError(
                 translation_domain=DOMAIN, translation_key=err.reason
             ) from None
+        if MediaPlayerEntityFeature.PLAY_MEDIA not in self.supported_features:
+            result.can_play = False
+            for item in result.children or []:
+                item.can_play = False
+        return result
+
+    @override
+    async def async_search_media(self, query: SearchMediaQuery) -> SearchMedia:
+        """Return playable catalog results to the native Home Assistant media browser."""
+        types = [
+            kind
+            for kind in SEARCH_TYPES
+            if (not query.media_content_type or query.media_content_type == kind)
+            and (
+                not query.media_filter_classes
+                or MediaClass(kind) in query.media_filter_classes
+            )
+        ]
+        if not types or not query.search_query.strip():
+            return SearchMedia(result=[])
+        try:
+            items = await self.playback.client.search_catalog(
+                query.search_query.strip(), types, 5
+            )
+        except RequestError as err:
+            raise SearchError(
+                translation_domain=DOMAIN, translation_key=err.reason
+            ) from None
+        return SearchMedia(
+            result=[
+                BrowseMedia(
+                    title=f"{item['title']} · {', '.join(item['artists'])}"
+                    if item["artists"]
+                    else item["title"],
+                    media_class=MediaClass(item["type"]),
+                    media_content_type=item["type"],
+                    media_content_id=item["uri"],
+                    can_play=MediaPlayerEntityFeature.PLAY_MEDIA
+                    in self.supported_features,
+                    can_expand=item["type"] != "track",
+                    thumbnail=item["artwork"],
+                )
+                for item in items
+            ]
+        )
 
     @callback
     def _handle_devices_update(self) -> None:

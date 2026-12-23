@@ -1,0 +1,162 @@
+search:
+  name: Search Spotify
+  description: Search tracks, artists, albums and playlists. Returns catalog results.
+  fields:
+    entity_id:
+      name: Spotify player
+      selector:
+        entity:
+          filter:
+            - integration: spotify_proxy
+              domain: media_player
+    query:
+      name: Search query
+      required: true
+      selector:
+        text:
+    types:
+      name: Media types
+      selector:
+        select:
+          multiple: true
+          options: [track, artist, album, playlist]
+    limit:
+      name: Results per type
+      default: 5
+      selector:
+        number:
+          min: 1
+          max: 10
+          mode: box
+
+play_by_name:
+  name: Play by name
+  description: Play the first Spotify result of the selected type.
+  fields:
+    entity_id:
+      name: Spotify player
+      selector:
+        entity:
+          filter:
+            - integration: spotify_proxy
+              domain: media_player
+    query:
+      name: Search query
+      required: true
+      selector:
+        text:
+    type:
+      name: Media type
+      default: track
+      selector:
+        select:
+          options: [track, artist, album, playlist]
+    device:
+      name: Spotify device name or ID
+      selector:
+        text:
+
+play_uri:
+  name: Play Spotify media
+  description: Start a track, album, artist, episode, show or playlist on an available Connect device.
+  fields:
+    entity_id:
+      name: Spotify player
+      selector:
+        entity:
+          filter:
+            - integration: spotify_proxy
+              domain: media_player
+    uri:
+      name: Spotify URI or share link
+      required: true
+      selector:
+        text:
+    device:
+      name: Spotify device name or ID
+      selector:
+        text:
+
+select_device:
+  name: Select playback device
+  description: Transfer to an available device without forcing playback to start.
+  fields:
+    entity_id:
+      name: Spotify player
+      selector:
+        entity:
+          filter:
+            - integration: spotify_proxy
+              domain: media_player
+    device:
+      name: Spotify device name or ID
+      required: true
+      selector:
+        text:
+
+transfer_playback:
+  name: Transfer playback
+  description: Transfer the current context to a Spotify Connect device.
+  fields:
+    entity_id:
+      name: Spotify player
+      selector:
+        entity:
+          filter:
+            - integration: spotify_proxy
+              domain: media_player
+    device:
+      name: Spotify device name or ID
+      required: true
+      selector:
+        text:
+    play:
+      name: Start playback
+      default: true
+      selector:
+        boolean:
+
+add_to_queue:
+  name: Add to queue
+  description: Append a track or episode to the active Spotify queue.
+  fields:
+    entity_id:
+      name: Spotify player
+      selector:
+        entity:
+          filter:
+            - integration: spotify_proxy
+              domain: media_player
+    uri:
+      name: Spotify URI or share link
+      required: true
+      selector:
+        text:
+    device:
+      name: Spotify device name or ID
+      selector:
+        text:
+
+get_queue:
+  name: Get queue
+  description: Return the current item and upcoming queue.
+  fields:
+    entity_id:
+      name: Spotify player
+      selector:
+        entity:
+          filter:
+            - integration: spotify_proxy
+              domain: media_player
+
+get_devices:
+  name: Get playback devices
+  description: Return Spotify Connect targets and local Google Cast discovery.
+  fields:
+    entity_id:
+      name: Spotify player
+      selector:
+        entity:
+          filter:
+            - integration: spotify_proxy
+              domain: media_player

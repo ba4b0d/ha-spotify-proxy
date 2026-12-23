@@ -1,6 +1,7 @@
 {
   "domain": "spotify_proxy",
   "name": "Spotify Proxy",
+  "after_dependencies": ["cast"],
   "codeowners": [],
   "config_flow": true,
   "dependencies": ["application_credentials"],
@@ -9,5 +10,5 @@
   "iot_class": "cloud_polling",
   "issue_tracker": "https://community.home-assistant.io/",
   "requirements": ["aiohttp-socks==0.12.0", "spotifyaio==2.1.0"],
-  "version": "1.0.0"
+  "version": "1.2.0"
 }

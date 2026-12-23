@@ -24,7 +24,7 @@ from homeassistant.core import callback
 from homeassistant.helpers import config_entry_oauth2_flow, selector
 
 from .application_credentials import SpotifyOAuthImplementation
-from .const import DOMAIN, SPOTIFY_SCOPES
+from .const import DEFAULT_DEVICE, DOMAIN, SPOTIFY_SCOPES
 from .transport import (
     DEFAULTS,
     RequestError,
@@ -41,6 +41,9 @@ def proxy_schema(values: Mapping[str, Any]) -> probatio.Schema:
     return probatio.Schema(
         {
             probatio.Required(CONF_NAME, default=values[CONF_NAME]): str,
+            probatio.Optional(
+                DEFAULT_DEVICE, default=values.get(DEFAULT_DEVICE, "")
+            ): str,
             probatio.Required("proxy_enabled", default=values["proxy_enabled"]): bool,
             probatio.Required("proxy_type", default=values["proxy_type"]): probatio.In(
                 {"socks5": "SOCKS5", "http": "HTTP"}
@@ -81,6 +84,7 @@ async def async_validate_input(
             raise RequestError("invalid_proxy_host") from None
     settings["proxy_host"] = host
     settings[CONF_NAME] = user_input[CONF_NAME].strip()
+    settings[DEFAULT_DEVICE] = user_input.get(DEFAULT_DEVICE, "").strip()
     if not settings[CONF_NAME]:
         raise RequestError("invalid_name")
     if user_input.get("clear_proxy_password"):
@@ -258,6 +262,7 @@ class SpotifyOptionsFlow(OptionsFlowWithReload):
         values = {
             **settings_for(self.config_entry.options),
             CONF_NAME: self.config_entry.title,
+            DEFAULT_DEVICE: self.config_entry.options.get(DEFAULT_DEVICE, ""),
         }
         errors: dict[str, str] = {}
         if user_input is not None:
@@ -272,7 +277,9 @@ class SpotifyOptionsFlow(OptionsFlowWithReload):
                 self.hass.config_entries.async_update_entry(
                     self.config_entry, title=settings[CONF_NAME]
                 )
-                return self.async_create_entry(title="", data=settings)
+                return self.async_create_entry(
+                    title="", data={**self.config_entry.options, **settings}
+                )
         return self.async_show_form(
             step_id="init", data_schema=proxy_schema(values), errors=errors
         )

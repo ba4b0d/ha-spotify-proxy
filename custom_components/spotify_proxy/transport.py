@@ -128,12 +128,12 @@ def create_session(
                 reason = forbidden_reason(await error_data(response))
                 response.release()
                 raise RequestError(reason)
+            if api and response.status < 300:
+                await response.read()
         except ProxyError as err:
             if err.error_code == 407 or "auth" in str(err).lower():
                 raise RequestError("proxy_auth_failed") from None
             raise RequestError("proxy_connection_failed") from None
-            if api and response.status < 300:
-                await response.read()
         except (aiohttp.ClientSSLError, SSLError):
             raise RequestError("tls_failed") from None
         except (

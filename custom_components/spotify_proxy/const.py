@@ -5,6 +5,7 @@ import logging
 from homeassistant.components.media_player import MediaType
 
 DOMAIN = "spotify_proxy"
+DEFAULT_DEVICE = "default_device"
 
 LOGGER = logging.getLogger(__package__)
 
