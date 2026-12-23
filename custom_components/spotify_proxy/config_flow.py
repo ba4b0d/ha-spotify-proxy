@@ -217,13 +217,15 @@ class SpotifyFlowHandler(
         await self.async_set_unique_id(user.user_id)
         if self.source == SOURCE_REAUTH:
             self._abort_if_unique_id_mismatch(reason="reauth_account_mismatch")
+            reauth_entry = self._get_reauth_entry()
             return self.async_update_reload_and_abort(
-                self._get_reauth_entry(), data=data
+                reauth_entry, data={**reauth_entry.data, **data}
             )
         if self.source == SOURCE_RECONFIGURE:
             self._abort_if_unique_id_mismatch()
+            reconfigure_entry = self._get_reconfigure_entry()
             return self.async_update_reload_and_abort(
-                self._get_reconfigure_entry(), data=data
+                reconfigure_entry, data={**reconfigure_entry.data, **data}
             )
 
         self._abort_if_unique_id_configured()

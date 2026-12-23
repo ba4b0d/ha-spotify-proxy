@@ -8,6 +8,7 @@ import threading
 import time
 from typing import Any
 
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
@@ -32,6 +33,7 @@ class CastTarget:
     uuid: str
     friendly_name: str
     cast_info: Any
+    display_name: str | None = None
 
 
 def _load_pychromecast() -> tuple[Any, Any]:
@@ -41,48 +43,60 @@ def _load_pychromecast() -> tuple[Any, Any]:
         from homeassistant.components.cast.helpers import ChromeCastZeroconf
     except ImportError:
         raise RequestError("cast_not_configured") from None
-    return pychromecast, ChromeCastZeroconf.get_zeroconf()
+    zconf = ChromeCastZeroconf.get_zeroconf()
+    if zconf is None:
+        raise RequestError("cast_not_configured")
+    return pychromecast, zconf
 
 
 def discover_cast_targets(hass: HomeAssistant) -> list[CastTarget]:
     """Read discovered CastInfo targets from Home Assistant's Cast integration."""
-    entity_by_uuid: dict[str, str] = {}
+    entity_by_uuid: dict[str, tuple[str, str | None]] = {}
+    excluded_uuids: set[str] = set()
     registry = er.async_get(hass)
     for entry in registry.entities.values():
-        if (
-            entry.platform != "cast"
-            or entry.domain != "media_player"
-            or entry.disabled
-            or entry.hidden
-        ):
+        if entry.platform != "cast" or entry.domain != "media_player":
             continue
+        uuid_key = str(entry.unique_id).casefold() if entry.unique_id else None
         state = hass.states.get(entry.entity_id)
-        if state is not None and state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+        unavailable = state is not None and state.state in (
+            STATE_UNAVAILABLE,
+            STATE_UNKNOWN,
+        )
+        if entry.disabled or entry.hidden or unavailable:
+            if uuid_key:
+                excluded_uuids.add(uuid_key)
             continue
-        if entry.unique_id:
-            entity_by_uuid[str(entry.unique_id).casefold()] = entry.entity_id
+        if uuid_key:
+            display = state.name if state is not None else entry.name or entry.original_name
+            entity_by_uuid[uuid_key] = (entry.entity_id, display)
 
     targets: list[CastTarget] = []
     seen_uuids: set[str] = set()
     for cast_entry in hass.config_entries.async_entries("cast"):
+        entry_state = getattr(cast_entry, "state", None)
+        if entry_state is not None and entry_state is not ConfigEntryState.LOADED and getattr(entry_state, "name", None) != "LOADED":
+            continue
         runtime = getattr(cast_entry, "runtime_data", None)
         browser = getattr(runtime, "browser", None)
         devices = getattr(browser, "devices", None)
         if not isinstance(devices, dict):
             continue
-        for uuid_obj, cast_info in devices.items():
+        for uuid_obj, cast_info in list(devices.items()):
             uuid_str = str(uuid_obj)
             key = uuid_str.casefold()
-            if key in seen_uuids:
+            if key in seen_uuids or key in excluded_uuids:
                 continue
             seen_uuids.add(key)
             friendly_name = getattr(cast_info, "friendly_name", None) or uuid_str
+            entity_id, display_name = entity_by_uuid.get(key, (None, None))
             targets.append(
                 CastTarget(
-                    entity_id=entity_by_uuid.get(key),
+                    entity_id=entity_id,
                     uuid=uuid_str,
                     friendly_name=friendly_name,
                     cast_info=cast_info,
+                    display_name=display_name,
                 )
             )
     return sorted(
@@ -91,16 +105,20 @@ def discover_cast_targets(hass: HomeAssistant) -> list[CastTarget]:
 
 
 def resolve_cast_target(hass: HomeAssistant, selection: str) -> CastTarget | None:
-    """Resolve a selection string to a local CastTarget by entity_id or friendly_name."""
+    """Resolve a selection string to a local CastTarget by entity_id, display_name, or friendly_name."""
     query = selection.strip()
     if not query:
         return None
+    lowered = query.casefold()
     targets = discover_cast_targets(hass)
     for target in targets:
-        if target.entity_id and target.entity_id.casefold() == query.casefold():
+        if target.entity_id and target.entity_id.casefold() == lowered:
             return target
     matches = [
-        target for target in targets if target.friendly_name.casefold() == query.casefold()
+        target
+        for target in targets
+        if target.friendly_name.casefold() == lowered
+        or (target.display_name is not None and target.display_name.casefold() == lowered)
     ]
     if len(matches) == 1:
         return matches[0]
@@ -139,28 +157,44 @@ def _build_spotify_controller(base_controller_cls: type) -> Any:
                 return True
             return False
 
-        def request_info(self, timeout: float) -> dict[str, Any]:
+        def request_info(
+            self, timeout: float, *, device_id: str = "", is_group: bool = False
+        ) -> dict[str, Any]:
             self._info_event.clear()
             self.device_info = None
-            self.send_message(
-                {
-                    "type": "getInfo",
-                    "payload": {
-                        "remoteName": "Spotify Proxy",
-                        "deviceType": "computer",
-                        "brandDisplayName": "Home Assistant",
-                        "modelDisplayName": "Spotify Proxy",
-                    },
-                }
-            )
-            if not self._info_event.wait(timeout) or not self.device_info:
+            payload = {
+                "type": "getInfo",
+                "payload": {
+                    "remoteName": "Spotify Proxy",
+                    "deviceID": device_id,
+                    "deviceAPI_isGroup": is_group,
+                    "deviceType": "computer",
+                    "brandDisplayName": "Home Assistant",
+                    "modelDisplayName": "Spotify Proxy",
+                },
+            }
+            deadline = time.monotonic() + timeout
+            while True:
+                try:
+                    self.send_message(payload)
+                    break
+                except Exception:
+                    if time.monotonic() >= deadline:
+                        raise RequestError("cast_wake_failed") from None
+                    time.sleep(0.1)
+            remaining = max(0.1, deadline - time.monotonic())
+            if not self._info_event.wait(remaining) or not self.device_info:
                 raise RequestError("cast_wake_failed")
             return self.device_info
 
         def add_user(self, auth_payload: dict[str, Any], timeout: float) -> None:
             self._add_user_event.clear()
             self.add_user_ok = False
-            token_value = auth_payload.get("access_token") or auth_payload.get("blob")
+            token_value = (
+                auth_payload.get("accessToken")
+                or auth_payload.get("access_token")
+                or auth_payload.get("blob")
+            )
             if not isinstance(token_value, str) or not token_value:
                 raise RequestError("cast_wake_failed")
             self.send_message(
@@ -312,7 +346,12 @@ class CastWaker:
             )
             cast.register_handler(controller)
             cast.start_app(SPOTIFY_CAST_APP_ID)
-            info = controller.request_info(self._handshake_timeout)
+            is_group = getattr(cast_info, "cast_type", None) == "group"
+            info = controller.request_info(
+                self._handshake_timeout,
+                device_id=str(getattr(cast_info, "uuid", "")),
+                is_group=is_group,
+            )
             return cast, controller, info
         except Exception:
             try:

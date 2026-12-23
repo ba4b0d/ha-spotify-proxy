@@ -71,7 +71,10 @@ def parse_callback(raw_input: str, expected_state: str) -> str:
     if not cleaned:
         raise RequestError("invalid_cast_callback")
 
-    parsed = urlsplit(cleaned)
+    try:
+        parsed = urlsplit(cleaned)
+    except ValueError:
+        raise RequestError("invalid_cast_callback") from None
     if not parsed.scheme or not parsed.query:
         raise RequestError("invalid_cast_callback")
 
@@ -86,7 +89,9 @@ def parse_callback(raw_input: str, expected_state: str) -> str:
     if (
         not state_values
         or not code_values
-        or not secrets.compare_digest(state_values[0], expected_state)
+        or not secrets.compare_digest(
+            state_values[0].encode("utf-8"), expected_state.encode("utf-8")
+        )
         or not code_values[0].strip()
     ):
         raise RequestError("invalid_cast_callback")

@@ -164,8 +164,7 @@ async def test_cast_auth_exchange_and_refresh():
 
 @pytest.mark.asyncio
 async def test_cast_auth_401_raises_cast_auth_required_without_primary_reauth():
-    """Verify Cast 401/400 refresh failures never trigger primary reauth."""
-    on_primary_reauth = MagicMock()
+    """Verify Cast 401/400 refresh failures raise cast_auth_required without touching primary token or reauth."""
     session = _FakeSession([_FakeResponse(401, {"error": "invalid_grant"})])
     hass, entry = _fake_hass_and_entry(
         {
@@ -175,12 +174,15 @@ async def test_cast_auth_401_raises_cast_auth_required_without_primary_reauth():
             "client_id": CAST_CLIENT_ID,
         }
     )
+    entry.data["token"] = {"access_token": "primary-still-valid"}
+    entry.async_start_reauth_if_available = MagicMock()
     manager = cast_auth.CastAuthManager(hass, entry, session)
 
     with pytest.raises(RequestError) as err:
         await manager.async_get_access_token()
     assert err.value.reason == "cast_auth_required"
-    on_primary_reauth.assert_not_called()
+    assert entry.data["token"]["access_token"] == "primary-still-valid"
+    entry.async_start_reauth_if_available.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -849,3 +851,267 @@ def test_media_player_features_and_source_list_with_cast():
     assert MediaPlayerEntityFeature.SELECT_SOURCE in features
     assert MediaPlayerEntityFeature.PLAY_MEDIA in features
     assert MediaPlayerEntityFeature.PLAY not in features
+
+
+# ---------------------------------------------------------------------------
+# Final review fix-pass tests (RED -> GREEN)
+# ---------------------------------------------------------------------------
+
+
+def test_parse_callback_handles_non_ascii_state_and_malformed_url():
+    """Non-ASCII state and malformed IPv6 URLs raise invalid_cast_callback, not TypeError/ValueError."""
+    with pytest.raises(RequestError) as err1:
+        cast_auth.parse_callback(
+            f"{CAST_REDIRECT_URI}?code=abc&state=سلام", "expected-ascii"
+        )
+    assert err1.value.reason == "invalid_cast_callback"
+
+    with pytest.raises(RequestError) as err2:
+        cast_auth.parse_callback("http://[::1", "expected-ascii")
+    assert err2.value.reason == "invalid_cast_callback"
+
+
+@pytest.mark.asyncio
+async def test_cast_waker_accepts_camelcase_access_token_and_waits_for_namespace(monkeypatch):
+    """spclient camelCase accessToken, deviceAPI_isGroup, and namespace retry after start_app."""
+    from custom_components.spotify_proxy import cast_wake
+
+    class _UnsupportedNamespace(Exception):
+        pass
+
+    class _DelayedNamespaceCast(_FakeChromecast):
+        def __init__(self):
+            super().__init__(
+                get_info_response={
+                    "type": "getInfoResponse",
+                    "payload": {
+                        "deviceID": "connect-camel-1",
+                        "clientID": "c1",
+                        "remoteName": "Xiaomi Smart Speaker",
+                    },
+                },
+                add_user_response={"type": "addUserResponse", "status": 101},
+            )
+            self._attempts = 0
+
+        def _on_message(self, controller, data: dict):
+            if data.get("type") == "getInfo" and self._attempts == 0:
+                self._attempts += 1
+                raise _UnsupportedNamespace("namespace not ready yet")
+            super()._on_message(controller, data)
+
+    info = SimpleNamespace(
+        uuid="uuid-camel", friendly_name="Xiaomi Smart Speaker", cast_type="audio"
+    )
+    hass, _ = _make_fake_cast_hass([info], [])
+    fake_cast = _DelayedNamespaceCast()
+    _install_fake_pychromecast(monkeypatch, lambda _i, _z: fake_cast)
+
+    auth = SimpleNamespace(
+        configured=True,
+        async_get_device_auth_token=AsyncMock(
+            return_value={"accessToken": "camel-receiver-blob"}
+        ),
+    )
+    connect_device = SimpleNamespace(
+        device_id="connect-camel-1",
+        name="Xiaomi Smart Speaker",
+        is_restricted=False,
+        is_active=False,
+    )
+    calls = 0
+
+    async def fake_get_devices():
+        nonlocal calls
+        calls += 1
+        return [] if calls == 1 else [connect_device]
+
+    client = SimpleNamespace(get_devices=fake_get_devices)
+    waker = cast_wake.CastWaker(
+        hass, auth, client, handshake_timeout=1.0, poll_interval=0.01, poll_timeout=1.0
+    )
+    target = cast_wake.CastTarget(None, "uuid-camel", "Xiaomi Smart Speaker", info)
+
+    device_id = await waker.async_wake(target)
+    assert device_id == "connect-camel-1"
+    get_info_msgs = [m for m in fake_cast.controller.sent_messages if m["type"] == "getInfo"]
+    assert "deviceAPI_isGroup" in get_info_msgs[0]["payload"]
+    add_user_msgs = [m for m in fake_cast.controller.sent_messages if m["type"] == "addUser"]
+    assert add_user_msgs[0]["payload"]["blob"] == "camel-receiver-blob"
+
+
+def test_discover_cast_targets_excludes_unavailable_disabled_hidden(monkeypatch):
+    """Unavailable, disabled, or hidden Cast entities are excluded from discover_cast_targets."""
+    from custom_components.spotify_proxy import cast_wake
+    from homeassistant.config_entries import ConfigEntryState
+    from homeassistant.helpers import entity_registry as er
+
+    info_ok = _make_cast_info("uuid-ok", "Online Speaker")
+    info_off = _make_cast_info("uuid-off", "Offline Speaker")
+    info_dis = _make_cast_info("uuid-dis", "Disabled Speaker")
+    reg_entries = [
+        SimpleNamespace(
+            entity_id="media_player.online",
+            platform="cast",
+            domain="media_player",
+            unique_id="uuid-ok",
+            disabled=False,
+            hidden=False,
+        ),
+        SimpleNamespace(
+            entity_id="media_player.offline",
+            platform="cast",
+            domain="media_player",
+            unique_id="uuid-off",
+            disabled=False,
+            hidden=False,
+        ),
+        SimpleNamespace(
+            entity_id="media_player.disabled",
+            platform="cast",
+            domain="media_player",
+            unique_id="uuid-dis",
+            disabled=True,
+            hidden=False,
+        ),
+    ]
+    states = {
+        "media_player.online": SimpleNamespace(state="idle", name="Living Room Speaker"),
+        "media_player.offline": SimpleNamespace(state="unavailable", name="Offline Speaker"),
+    }
+    browser = SimpleNamespace(
+        devices={info_ok.uuid: info_ok, info_off.uuid: info_off, info_dis.uuid: info_dis}
+    )
+    cast_entry = SimpleNamespace(
+        state=ConfigEntryState.LOADED,
+        runtime_data=SimpleNamespace(browser=browser),
+    )
+    hass = SimpleNamespace(
+        config_entries=SimpleNamespace(
+            async_entries=lambda domain: [cast_entry] if domain == "cast" else []
+        ),
+        states=SimpleNamespace(get=lambda eid: states.get(eid)),
+    )
+    registry = SimpleNamespace(entities={e.entity_id: e for e in reg_entries})
+    monkeypatch.setattr(er, "async_get", lambda _h: registry)
+
+    targets = cast_wake.discover_cast_targets(hass)
+    assert [t.uuid for t in targets] == ["uuid-ok"]
+
+    # Also resolves by renamed HA display name ("Living Room Speaker")
+    resolved = cast_wake.resolve_cast_target(hass, "Living Room Speaker")
+    assert resolved is not None
+    assert resolved.uuid == "uuid-ok"
+
+
+def test_load_pychromecast_raises_when_zeroconf_is_none(monkeypatch):
+    """When ChromeCastZeroconf.get_zeroconf() returns None, raise cast_not_configured."""
+    import sys
+    from custom_components.spotify_proxy import cast_wake
+
+    fake_helpers = SimpleNamespace(
+        ChromeCastZeroconf=SimpleNamespace(get_zeroconf=lambda: None)
+    )
+    monkeypatch.setitem(sys.modules, "pychromecast", SimpleNamespace())
+    monkeypatch.setitem(sys.modules, "homeassistant.components.cast.helpers", fake_helpers)
+
+    with pytest.raises(RequestError) as err:
+        cast_wake._load_pychromecast()
+    assert err.value.reason == "cast_not_configured"
+
+
+@pytest.mark.asyncio
+async def test_cast_waker_propagates_cast_auth_required_and_disconnects(monkeypatch):
+    """spclient 401 during async_wake disconnects Cast and propagates cast_auth_required."""
+    from custom_components.spotify_proxy import cast_wake
+
+    info = _make_cast_info("uuid-401", "Xiaomi Smart Speaker")
+    hass, _ = _make_fake_cast_hass([info], [])
+    fake_cast = _FakeChromecast(
+        get_info_response={
+            "type": "getInfoResponse",
+            "payload": {"deviceID": "d1", "clientID": "c1"},
+        }
+    )
+    _install_fake_pychromecast(monkeypatch, lambda _i, _z: fake_cast)
+
+    auth = SimpleNamespace(
+        configured=True,
+        async_get_device_auth_token=AsyncMock(
+            side_effect=RequestError("cast_auth_required")
+        ),
+    )
+    client = SimpleNamespace(get_devices=AsyncMock(return_value=[]))
+    waker = cast_wake.CastWaker(hass, auth, client)
+    target = cast_wake.CastTarget(None, "uuid-401", "Xiaomi Smart Speaker", info)
+
+    with pytest.raises(RequestError) as err:
+        await waker.async_wake(target)
+    assert err.value.reason == "cast_auth_required"
+    assert fake_cast.disconnected is True
+
+
+@pytest.mark.asyncio
+async def test_reauth_and_reconfigure_preserve_cast_token(monkeypatch):
+    """Primary reauth and reconfigure preserve entry.data[CAST_TOKEN]."""
+    from homeassistant.config_entries import SOURCE_REAUTH, SOURCE_RECONFIGURE
+    from custom_components.spotify_proxy import config_flow
+    from custom_components.spotify_proxy.application_credentials import (
+        SpotifyOAuthImplementation,
+    )
+    from custom_components.spotify_proxy.const import SPOTIFY_SCOPES
+    from custom_components.spotify_proxy.transport import DEFAULTS
+
+    class _FakeClient:
+        def __init__(self, *_a, **_kw):
+            pass
+
+        def authenticate(self, _tok):
+            pass
+
+        async def get_current_user(self):
+            return SimpleNamespace(user_id="user-1")
+
+    monkeypatch.setattr(config_flow, "SpotifyClient", _FakeClient)
+
+    for source in (SOURCE_REAUTH, SOURCE_RECONFIGURE):
+        existing = SimpleNamespace(
+            entry_id="entry-1",
+            unique_id="user-1",
+            data={
+                "auth_implementation": "impl",
+                "token": {"access_token": "old"},
+                CAST_TOKEN: {"access_token": "cast-keep", "refresh_token": "cast-ref"},
+            },
+            options=dict(DEFAULTS),
+        )
+        captured: dict = {}
+
+        flow = config_flow.SpotifyFlowHandler()
+        flow.context = {"source": source}
+        flow._settings = dict(DEFAULTS)
+        impl = SpotifyOAuthImplementation.__new__(SpotifyOAuthImplementation)
+        impl.session = object()
+        flow.flow_impl = impl
+        flow.async_set_unique_id = AsyncMock()
+        flow._abort_if_unique_id_mismatch = MagicMock()
+        flow._get_reauth_entry = lambda _e=existing: _e
+        flow._get_reconfigure_entry = lambda _e=existing: _e
+
+        def fake_update_reload(entry, *, data=None, **_kw):
+            captured["data"] = data
+            return {"type": "abort", "reason": "reauth_successful"}
+
+        flow.async_update_reload_and_abort = fake_update_reload
+
+        await flow.async_oauth_create_entry(
+            {
+                "auth_implementation": "impl",
+                "token": {
+                    "access_token": "new-primary",
+                    "scope": " ".join(SPOTIFY_SCOPES),
+                },
+            }
+        )
+        assert captured["data"]["token"]["access_token"] == "new-primary"
+        assert captured["data"][CAST_TOKEN]["access_token"] == "cast-keep"
