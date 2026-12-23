@@ -105,10 +105,16 @@ def parse_callback(raw_input: str, expected_state: str) -> str:
 async def _parse_json_object(response: Any, error_key: str) -> dict[str, Any]:
     """Read a JSON object response safely without leaking upstream content."""
     try:
-        payload = await response.json()
-    except (ValueError, ClientError):
+        payload = await response.json(content_type=None)
+    except (ValueError, ClientError) as err:
+        _LOGGER.warning(
+            "Cast JSON response parse failed (%s, content_type=%s)",
+            type(err).__name__,
+            getattr(response, "content_type", None),
+        )
         raise RequestError(error_key) from None
     if not isinstance(payload, dict):
+        _LOGGER.warning("Cast JSON response was not an object")
         raise RequestError(error_key)
     return payload
 

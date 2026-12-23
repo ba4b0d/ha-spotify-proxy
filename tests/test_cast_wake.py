@@ -32,7 +32,10 @@ class _FakeResponse:
     async def __aexit__(self, *args):
         return False
 
-    async def json(self):
+    async def json(self, *, content_type="application/json"):
+        if content_type is not None and getattr(self, "content_type", "application/json") != content_type:
+            from aiohttp import ClientError
+            raise ClientError(f"Attempt to decode JSON with unexpected mimetype: {self.content_type}")
         if isinstance(self._body, dict):
             return self._body
         raise ValueError("not json")
@@ -187,10 +190,12 @@ async def test_cast_auth_401_raises_cast_auth_required_without_primary_reauth():
 
 @pytest.mark.asyncio
 async def test_cast_auth_device_token_request():
-    """Verify spclient device-auth POST payload, bearer header, and 401 handling."""
+    """Verify spclient device-auth POST payload, bearer header, text/plain response, and 401 handling."""
+    ok_resp = _FakeResponse(200, {"accessToken": "receiver-blob-token", "expires_in": 3600})
+    ok_resp.content_type = "text/plain;charset=UTF-8"
     session = _FakeSession(
         [
-            _FakeResponse(200, {"access_token": "receiver-blob-token", "expires_in": 3600}),
+            ok_resp,
             _FakeResponse(401, {"error": "unauthorized"}),
         ]
     )
@@ -205,7 +210,7 @@ async def test_cast_auth_device_token_request():
     manager = cast_auth.CastAuthManager(hass, entry, session)
 
     payload = await manager.async_get_device_auth_token("cast-client-1", "cast-dev-1")
-    assert payload["access_token"] == "receiver-blob-token"
+    assert payload["accessToken"] == "receiver-blob-token"
     url, kwargs = session.calls[0]
     assert url == DEVICE_AUTH_URL
     assert kwargs["headers"]["authorization"] == "Bearer valid-desktop-token"

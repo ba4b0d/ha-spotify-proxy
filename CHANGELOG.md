@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.2
+
+- Fixed `aiohttp` JSON decoding for `spclient` responses with non-`application/json` `Content-Type` headers (`content_type=None`).
+- Added safe diagnostic warning logs (without tokens or secrets) for every Cast wake-up failure branch.
+
 ## 1.3.1
 
 - Fixed Chromecast Spotify wake-up wire protocol to match `spclient` (`clientId`/`deviceId` camelCase JSON with `text/plain;charset=UTF-8`) and `CC32E753` (`md5(friendly_name)` device ID, `controller.launch()`, `tokenType: "accessToken"`, and `addUserResponse`/`addUserError` handling).

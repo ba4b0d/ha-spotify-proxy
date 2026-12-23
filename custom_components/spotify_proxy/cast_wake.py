@@ -311,6 +311,10 @@ class CastWaker:
                 if not isinstance(cast_client_id, str) or not isinstance(
                     cast_device_id, str
                 ):
+                    _LOGGER.warning(
+                        "Cast getInfoResponse missing clientID/deviceID (keys=%s)",
+                        sorted(info.keys()),
+                    )
                     raise RequestError("cast_wake_failed")
 
                 auth_payload = await self._auth.async_get_device_auth_token(
@@ -321,7 +325,8 @@ class CastWaker:
                 )
             except RequestError:
                 raise
-            except Exception:
+            except Exception as err:
+                _LOGGER.warning("Cast wake unexpected error: %s", type(err).__name__)
                 raise RequestError("cast_wake_failed") from None
             finally:
                 if cast is not None:
