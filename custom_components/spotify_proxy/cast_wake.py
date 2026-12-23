@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
+import hashlib
+import logging
 import threading
 import time
 from typing import Any
@@ -17,6 +19,7 @@ from .cast_auth import CastAuthManager
 from .client import SpotifyProxyClient
 from .transport import RequestError
 
+_LOGGER = logging.getLogger(__name__)
 SPOTIFY_CAST_APP_ID = "CC32E753"
 SPOTIFY_CAST_NAMESPACE = "urn:x-cast:com.spotify.chromecast.secure.v1"
 
@@ -148,31 +151,31 @@ def _build_spotify_controller(base_controller_cls: type) -> Any:
                 self._info_event.set()
                 return True
             if msg_type == "addUserResponse":
-                status = data.get("status")
-                self.add_user_ok = status in (101, "OK", 200) or (
-                    isinstance(data.get("payload"), dict)
-                    and data["payload"].get("status") in (101, "OK", 200)
-                )
+                self.add_user_ok = True
+                self._add_user_event.set()
+                return True
+            if msg_type in ("addUserError", "transferError"):
+                _LOGGER.warning("Cast receiver returned %s", msg_type)
+                self.add_user_ok = False
                 self._add_user_event.set()
                 return True
             return False
 
         def request_info(
-            self, timeout: float, *, device_id: str = "", is_group: bool = False
+            self, timeout: float, *, remote_name: str, device_id: str, is_group: bool = False
         ) -> dict[str, Any]:
             self._info_event.clear()
             self.device_info = None
             payload = {
                 "type": "getInfo",
                 "payload": {
-                    "remoteName": "Spotify Proxy",
+                    "remoteName": remote_name,
                     "deviceID": device_id,
                     "deviceAPI_isGroup": is_group,
-                    "deviceType": "computer",
-                    "brandDisplayName": "Home Assistant",
-                    "modelDisplayName": "Spotify Proxy",
                 },
             }
+            if is_group:
+                time.sleep(3.0)
             deadline = time.monotonic() + timeout
             while True:
                 try:
@@ -180,10 +183,12 @@ def _build_spotify_controller(base_controller_cls: type) -> Any:
                     break
                 except Exception:
                     if time.monotonic() >= deadline:
+                        _LOGGER.warning("Cast getInfo send timed out for %s", remote_name)
                         raise RequestError("cast_wake_failed") from None
-                    time.sleep(0.1)
+                    time.sleep(0.2)
             remaining = max(0.1, deadline - time.monotonic())
             if not self._info_event.wait(remaining) or not self.device_info:
+                _LOGGER.warning("Cast getInfoResponse timed out for %s", remote_name)
                 raise RequestError("cast_wake_failed")
             return self.device_info
 
@@ -196,17 +201,19 @@ def _build_spotify_controller(base_controller_cls: type) -> Any:
                 or auth_payload.get("blob")
             )
             if not isinstance(token_value, str) or not token_value:
+                _LOGGER.warning("Cast device-auth response missing accessToken")
                 raise RequestError("cast_wake_failed")
             self.send_message(
                 {
                     "type": "addUser",
                     "payload": {
                         "blob": token_value,
-                        "tokenType": "accesstoken",
+                        "tokenType": "accessToken",
                     },
                 }
             )
             if not self._add_user_event.wait(timeout) or not self.add_user_ok:
+                _LOGGER.warning("Cast addUser failed or timed out")
                 raise RequestError("cast_wake_failed")
 
     return SpotifyCastController()
@@ -346,10 +353,21 @@ class CastWaker:
             )
             cast.register_handler(controller)
             cast.start_app(SPOTIFY_CAST_APP_ID)
+            cast.wait(timeout=self._handshake_timeout)
+            remote_name = (
+                getattr(cast_info, "friendly_name", None)
+                or str(getattr(cast_info, "uuid", ""))
+            )
             is_group = getattr(cast_info, "cast_type", None) == "group"
+            device_id = hashlib.md5(remote_name.encode("utf-8")).hexdigest()
+            if hasattr(controller, "launch"):
+                ready = threading.Event()
+                controller.launch(callback_function=lambda *_: ready.set())
+                ready.wait(self._handshake_timeout)
             info = controller.request_info(
                 self._handshake_timeout,
-                device_id=str(getattr(cast_info, "uuid", "")),
+                remote_name=remote_name,
+                device_id=device_id,
                 is_group=is_group,
             )
             return cast, controller, info

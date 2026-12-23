@@ -208,8 +208,9 @@ async def test_cast_auth_device_token_request():
     assert payload["access_token"] == "receiver-blob-token"
     url, kwargs = session.calls[0]
     assert url == DEVICE_AUTH_URL
-    assert kwargs["headers"]["Authorization"] == "Bearer valid-desktop-token"
-    assert kwargs["json"] == {"client_id": "cast-client-1", "device_id": "cast-dev-1"}
+    assert kwargs["headers"]["authorization"] == "Bearer valid-desktop-token"
+    assert kwargs["headers"]["content-type"] == "text/plain;charset=UTF-8"
+    assert kwargs["data"] == '{"clientId": "cast-client-1", "deviceId": "cast-dev-1"}'
 
     with pytest.raises(RequestError) as err:
         await manager.async_get_device_auth_token("cast-client-1", "cast-dev-1")
@@ -371,7 +372,7 @@ async def test_cast_waker_happy_path(monkeypatch):
                 "remoteName": "Xiaomi Smart Speaker",
             },
         },
-        add_user_response={"type": "addUserResponse", "status": 101},
+        add_user_response={"type": "addUserResponse"},
     )
     _install_fake_pychromecast(monkeypatch, lambda _info, _zconf: fake_cast)
 
@@ -407,6 +408,9 @@ async def test_cast_waker_happy_path(monkeypatch):
         "cast-client-id", "connect-xiaomi-123"
     )
     assert [m["type"] for m in fake_cast.controller.sent_messages] == ["getInfo", "addUser"]
+    assert fake_cast.controller.sent_messages[0]["payload"]["remoteName"] == "Xiaomi Smart Speaker"
+    assert fake_cast.controller.sent_messages[0]["payload"]["deviceID"] == hashlib.md5(b"Xiaomi Smart Speaker").hexdigest()
+    assert fake_cast.controller.sent_messages[1]["payload"]["tokenType"] == "accessToken"
 
 
 @pytest.mark.asyncio
@@ -422,7 +426,7 @@ async def test_cast_waker_disconnects_and_releases_lock_on_failure(monkeypatch):
             "type": "getInfoResponse",
             "payload": {"deviceID": "d1", "clientID": "c1"},
         },
-        add_user_response={"type": "addUserResponse", "status": 500},
+        add_user_response={"type": "addUserError", "payload": {"statusString": "ERROR"}},
     )
     _install_fake_pychromecast(monkeypatch, lambda _info, _zconf: fake_cast)
 
@@ -512,7 +516,7 @@ async def test_cast_waker_connect_timeout(monkeypatch):
             "type": "getInfoResponse",
             "payload": {"deviceID": "never-appears", "clientID": "c1"},
         },
-        add_user_response={"type": "addUserResponse", "status": 101},
+        add_user_response={"type": "addUserResponse"},
     )
     _install_fake_pychromecast(monkeypatch, lambda _info, _zconf: fake_cast)
 

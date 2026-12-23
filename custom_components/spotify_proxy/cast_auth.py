@@ -6,6 +6,8 @@ import asyncio
 import base64
 from dataclasses import dataclass
 import hashlib
+import json
+import logging
 import secrets
 import time
 from typing import Any
@@ -25,6 +27,7 @@ from .const import (
 )
 from .transport import TOKEN_URL, RequestError
 
+_LOGGER = logging.getLogger(__name__)
 AUTHORIZE_URL = "https://accounts.spotify.com/authorize"
 TOKEN_REFRESH_MARGIN_SECONDS = 60
 
@@ -254,12 +257,17 @@ class CastAuthManager:
         try:
             async with self._session.post(
                 DEVICE_AUTH_URL,
-                headers={"Authorization": f"Bearer {access_token}"},
-                json={"client_id": client_id, "device_id": device_id},
+                headers={
+                    "authorization": f"Bearer {access_token}",
+                    "content-type": "text/plain;charset=UTF-8",
+                },
+                data=json.dumps({"clientId": client_id, "deviceId": device_id}),
             ) as response:
                 if response.status in (401, 403):
+                    _LOGGER.warning("Cast device-auth rejected with HTTP %s", response.status)
                     raise RequestError("cast_auth_required")
                 if response.status != 200:
+                    _LOGGER.warning("Cast device-auth failed with HTTP %s", response.status)
                     raise RequestError("cast_wake_failed")
                 return await _parse_json_object(response, "cast_wake_failed")
         except RequestError:

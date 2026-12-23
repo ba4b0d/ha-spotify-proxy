@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.1
+
+- Fixed Chromecast Spotify wake-up wire protocol to match `spclient` (`clientId`/`deviceId` camelCase JSON with `text/plain;charset=UTF-8`) and `CC32E753` (`md5(friendly_name)` device ID, `controller.launch()`, `tokenType: "accessToken"`, and `addUserResponse`/`addUserError` handling).
+
 ## 1.3.0
 
 - Added optional Chromecast wake-up (cold-start) using a refreshable first-party PKCE Cast authorization flow routed through the configured SOCKS5/HTTP proxy.
