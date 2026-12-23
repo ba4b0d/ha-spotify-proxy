@@ -24,7 +24,13 @@ from homeassistant.core import callback
 from homeassistant.helpers import config_entry_oauth2_flow, selector
 
 from .application_credentials import SpotifyOAuthImplementation
-from .const import DEFAULT_DEVICE, DOMAIN, SPOTIFY_SCOPES
+from .cast_auth import (
+    PkceChallenge,
+    async_exchange_code,
+    create_pkce_challenge,
+    parse_callback,
+)
+from .const import CAST_TOKEN, DEFAULT_DEVICE, DOMAIN, SPOTIFY_SCOPES
 from .transport import (
     DEFAULTS,
     RequestError,
@@ -253,9 +259,21 @@ class SpotifyFlowHandler(
 
 
 class SpotifyOptionsFlow(OptionsFlowWithReload):
-    """Edit and test connection settings without reauthorizing."""
+    """Edit proxy settings or manage optional Cast wake-up authorization."""
+
+    def __init__(self) -> None:
+        self._pkce: PkceChallenge | None = None
 
     async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Show the options menu."""
+        menu_options = ["settings", "cast_auth"]
+        if CAST_TOKEN in self.config_entry.data:
+            menu_options.append("clear_cast_auth")
+        return self.async_show_menu(step_id="init", menu_options=menu_options)
+
+    async def async_step_settings(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Save options and reload the entry with a fresh session."""
@@ -281,5 +299,63 @@ class SpotifyOptionsFlow(OptionsFlowWithReload):
                     title="", data={**self.config_entry.options, **settings}
                 )
         return self.async_show_form(
-            step_id="init", data_schema=proxy_schema(values), errors=errors
+            step_id="settings", data_schema=proxy_schema(values), errors=errors
+        )
+
+    async def async_step_cast_auth(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Authorize optional first-party PKCE Cast wake-up through the proxy."""
+        if self._pkce is None:
+            self._pkce = create_pkce_challenge()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            try:
+                code = parse_callback(
+                    user_input.get("callback_url", ""), self._pkce.state
+                )
+                async with create_session(
+                    settings_for(self.config_entry.options)
+                ) as session:
+                    cast_token = await async_exchange_code(
+                        session, code, self._pkce.code_verifier
+                    )
+            except RequestError as err:
+                errors["base"] = err.reason
+            else:
+                self.hass.config_entries.async_update_entry(
+                    self.config_entry,
+                    data={**self.config_entry.data, CAST_TOKEN: cast_token},
+                )
+                self._pkce = None
+                return self.async_create_entry(
+                    title="", data=dict(self.config_entry.options)
+                )
+        return self.async_show_form(
+            step_id="cast_auth",
+            data_schema=probatio.Schema(
+                {probatio.Required("callback_url"): str}
+            ),
+            description_placeholders={"authorize_url": self._pkce.authorize_url},
+            errors=errors,
+        )
+
+    async def async_step_clear_cast_auth(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Remove stored Cast wake-up credentials."""
+        if user_input is not None:
+            updated_data = {
+                key: value
+                for key, value in self.config_entry.data.items()
+                if key != CAST_TOKEN
+            }
+            self.hass.config_entries.async_update_entry(
+                self.config_entry, data=updated_data
+            )
+            return self.async_create_entry(
+                title="", data=dict(self.config_entry.options)
+            )
+        return self.async_show_form(
+            step_id="clear_cast_auth", data_schema=probatio.Schema({})
         )

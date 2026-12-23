@@ -525,3 +525,149 @@ async def test_cast_waker_connect_timeout(monkeypatch):
     with pytest.raises(RequestError) as err:
         await waker.async_wake(target)
     assert err.value.reason == "cast_connect_timeout"
+
+
+# ---------------------------------------------------------------------------
+# Task 3: Options Flow Cast Authorization tests
+# ---------------------------------------------------------------------------
+
+
+def _make_options_flow(entry_data=None, entry_options=None):
+    from custom_components.spotify_proxy.config_flow import SpotifyOptionsFlow
+    from custom_components.spotify_proxy.transport import DEFAULTS
+
+    entry = SimpleNamespace(
+        entry_id="entry-opt-1",
+        title="Spotify Proxy",
+        data=dict(entry_data or {}),
+        options={**DEFAULTS, **(entry_options or {})},
+    )
+
+    reloaded: list[str] = []
+
+    def update_entry(target, *, data=None, options=None, title=None):
+        if data is not None:
+            target.data = dict(data)
+        if options is not None:
+            target.options = dict(options)
+        if title is not None:
+            target.title = title
+
+    async def async_reload(entry_id: str):
+        reloaded.append(entry_id)
+
+    hass = SimpleNamespace(
+        config_entries=SimpleNamespace(
+            async_update_entry=update_entry,
+            async_reload=async_reload,
+            async_get_known_entry=lambda _eid: entry,
+        )
+    )
+    flow = SpotifyOptionsFlow()
+    flow.hass = hass
+    flow.handler = entry.entry_id
+    return flow, entry, reloaded
+
+
+@pytest.mark.asyncio
+async def test_options_flow_menu_and_cast_auth_success(monkeypatch):
+    """Options init shows menu; cast_auth exchanges PKCE callback and saves cast_token."""
+    from custom_components.spotify_proxy import config_flow
+    from homeassistant.data_entry_flow import FlowResultType
+
+    flow, entry, _ = _make_options_flow(entry_data={"token": {"access_token": "pub"}})
+    init_res = await flow.async_step_init()
+    assert init_res["type"] == FlowResultType.MENU
+    assert "settings" in init_res["menu_options"]
+    assert "cast_auth" in init_res["menu_options"]
+    assert "clear_cast_auth" not in init_res["menu_options"]
+
+    form_res = await flow.async_step_cast_auth()
+    assert form_res["type"] == FlowResultType.FORM
+    assert form_res["step_id"] == "cast_auth"
+    auth_url = form_res["description_placeholders"]["authorize_url"]
+    state = parse_qs(urlsplit(auth_url).query)["state"][0]
+
+    fake_session = _FakeSession(
+        [
+            _FakeResponse(
+                200,
+                {
+                    "access_token": "cast-access-1",
+                    "refresh_token": "cast-refresh-1",
+                    "expires_in": 3600,
+                },
+            )
+        ]
+    )
+
+    class _SessionCM:
+        async def __aenter__(self):
+            return fake_session
+
+        async def __aexit__(self, *args):
+            return False
+
+    monkeypatch.setattr(config_flow, "create_session", lambda _s: _SessionCM())
+
+    done = await flow.async_step_cast_auth(
+        {"callback_url": f"{CAST_REDIRECT_URI}?code=pkce-code&state={state}"}
+    )
+    assert done["type"] == FlowResultType.CREATE_ENTRY
+    assert entry.data[CAST_TOKEN]["access_token"] == "cast-access-1"
+    assert entry.data["token"]["access_token"] == "pub"
+
+
+@pytest.mark.asyncio
+async def test_options_flow_cast_auth_invalid_callback():
+    """Mismatched state re-shows cast_auth form with invalid_cast_callback error."""
+    from homeassistant.data_entry_flow import FlowResultType
+
+    flow, entry, _ = _make_options_flow()
+    await flow.async_step_cast_auth()
+    res = await flow.async_step_cast_auth(
+        {"callback_url": f"{CAST_REDIRECT_URI}?code=abc&state=wrong"}
+    )
+    assert res["type"] == FlowResultType.FORM
+    assert res["errors"]["base"] == "invalid_cast_callback"
+    assert CAST_TOKEN not in entry.data
+
+
+@pytest.mark.asyncio
+async def test_options_flow_clear_cast_auth():
+    """When cast_token is present, menu exposes clear_cast_auth and removes token."""
+    from homeassistant.data_entry_flow import FlowResultType
+
+    flow, entry, _ = _make_options_flow(
+        entry_data={
+            "token": {"access_token": "pub"},
+            CAST_TOKEN: {"access_token": "cast-1", "refresh_token": "ref-1"},
+        }
+    )
+    init_res = await flow.async_step_init()
+    assert "clear_cast_auth" in init_res["menu_options"]
+
+    confirm_form = await flow.async_step_clear_cast_auth()
+    assert confirm_form["type"] == FlowResultType.FORM
+    done = await flow.async_step_clear_cast_auth({})
+    assert done["type"] == FlowResultType.CREATE_ENTRY
+    assert CAST_TOKEN not in entry.data
+    assert entry.data["token"]["access_token"] == "pub"
+
+
+@pytest.mark.asyncio
+async def test_options_flow_settings_preserves_cast_token():
+    """Updating proxy settings via settings step preserves entry.data[CAST_TOKEN]."""
+    from custom_components.spotify_proxy.transport import DEFAULTS
+    from homeassistant.const import CONF_NAME
+    from homeassistant.data_entry_flow import FlowResultType
+
+    flow, entry, _ = _make_options_flow(
+        entry_data={CAST_TOKEN: {"access_token": "keep", "refresh_token": "ref"}}
+    )
+    res = await flow.async_step_settings(
+        {**DEFAULTS, CONF_NAME: "Renamed", "test_connection": False}
+    )
+    assert res["type"] == FlowResultType.CREATE_ENTRY
+    assert entry.title == "Renamed"
+    assert entry.data[CAST_TOKEN]["access_token"] == "keep"

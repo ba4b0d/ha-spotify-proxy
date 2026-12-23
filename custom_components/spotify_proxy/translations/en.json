@@ -189,11 +189,37 @@
     },
     "queue_next_unsupported": {
       "message": "Spotify allows appending to the queue. Choose Add to queue or play the item now."
+    },
+    "cast_not_configured": {
+      "message": "Google Cast discovery is unavailable. Configure Home Assistant's Google Cast integration first."
+    },
+    "cast_auth_required": {
+      "message": "Cast wake-up authorization is required or expired. Open Spotify Proxy Configure -> Cast wake-up authorization."
+    },
+    "cast_auth_failed": {
+      "message": "Spotify rejected the Cast authorization code. Start the Cast wake-up authorization step again."
+    },
+    "cast_wake_failed": {
+      "message": "Could not wake the Chromecast speaker for Spotify. Confirm the speaker is online on your LAN."
+    },
+    "cast_connect_timeout": {
+      "message": "The Chromecast speaker launched Spotify but did not appear in Spotify Connect in time."
+    },
+    "invalid_cast_callback": {
+      "message": "Paste the full redirected URL from your browser address bar after approving Spotify access."
     }
   },
   "options": {
     "step": {
       "init": {
+        "title": "Spotify Proxy options",
+        "menu_options": {
+          "settings": "Proxy and device settings",
+          "cast_auth": "Cast wake-up authorization",
+          "clear_cast_auth": "Remove Cast wake-up authorization"
+        }
+      },
+      "settings": {
         "title": "Spotify Proxy settings",
         "data": {
           "name": "Integration name",
@@ -207,19 +233,36 @@
           "clear_proxy_password": "Clear saved proxy password",
           "timeout": "Connection timeout in seconds",
           "test_connection": "Test connection before continuing",
-          "default_device": "Default Spotify Connect device"
+          "default_device": "Default Spotify Connect or Cast device"
         },
         "data_description": {
           "proxy_password": "Leave blank to retain a saved password.",
           "test_connection": "Check the Spotify API and token endpoints without sending Spotify account credentials.",
-          "default_device": "Enter the device name or ID. Leave blank to use the active or sole available device."
+          "default_device": "Enter a Spotify Connect device name/ID or a Chromecast name/entity ID. Leave blank to use the active or sole available device."
         }
+      },
+      "cast_auth": {
+        "title": "Cast wake-up authorization",
+        "description": "Open the link below in your browser, approve Spotify access, then copy the full redirected URL (even if the browser says 127.0.0.1 cannot be reached) and paste it below.\n\n{authorize_url}",
+        "data": {
+          "callback_url": "Redirected callback URL"
+        }
+      },
+      "clear_cast_auth": {
+        "title": "Remove Cast wake-up authorization",
+        "description": "Remove the saved Cast wake-up token? Your primary Spotify Proxy account and proxy settings will not be affected."
       }
     },
     "error": {
       "authorization_denied": "Spotify authorization was declined or Spotify returned an authorization error. Check your app settings and try again.",
       "authorization_expired": "Spotify rejected the authorization code. Restart setup to get a new code.",
+      "cast_auth_failed": "Spotify rejected the Cast authorization code. Start the Cast wake-up authorization step again.",
+      "cast_auth_required": "Cast wake-up authorization is required or expired. Authorize Cast wake-up again.",
+      "cast_connect_timeout": "The Chromecast speaker launched Spotify but did not appear in Spotify Connect in time.",
+      "cast_not_configured": "Google Cast discovery is unavailable. Configure Home Assistant's Google Cast integration first.",
+      "cast_wake_failed": "Could not wake the Chromecast speaker for Spotify. Confirm the speaker is online on your LAN.",
       "connection_error": "Could not communicate with Spotify. Check network access and try again.",
+      "invalid_cast_callback": "Paste the full redirected URL from your browser address bar after approving Spotify access.",
       "invalid_credentials": "Spotify rejected the application credentials. Check the client ID and secret in Application credentials.",
       "invalid_name": "Enter a name for the integration.",
       "invalid_proxy_host": "Enter a proxy hostname or IP address without a scheme, username, or port.",

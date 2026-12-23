@@ -462,6 +462,12 @@ async def test_options_preserve_password_and_rename(hass):
     entry.add_to_hass(hass)
     flow = await hass.config_entries.options.async_init(entry.entry_id)
     assert flow["step_id"] == "init"
+    assert flow["type"] is FlowResultType.MENU
+    flow = await hass.config_entries.options.async_configure(
+        flow["flow_id"],
+        {"next_step_id": "settings"},
+    )
+    assert flow["step_id"] == "settings"
     result = await hass.config_entries.options.async_configure(
         flow["flow_id"],
         {
