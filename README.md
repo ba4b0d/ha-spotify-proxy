@@ -1,8 +1,12 @@
 # Spotify Proxy for Home Assistant
 
-Spotify Proxy is a standalone custom integration for Home Assistant Core 2026.12.3. It uses a dedicated async HTTP session per account for the Spotify Web API, OAuth token exchange and refresh, and current-track artwork fetched by Home Assistant. When enabled, the proxy is required for those connections. Home Assistant's shared session and system networking are untouched.
+Spotify Proxy 1.2.0 is a standalone custom integration for Home Assistant Core 2026.11.1 or later. Search the Spotify catalog, browse your library, and start playback on an available Spotify Connect device from Home Assistant. The integration uses a dedicated async HTTP session for the Spotify Web API, OAuth token exchange and refresh, and current-track artwork fetched by Home Assistant. When enabled, the proxy is required for those connections.
 
 The browser opens Spotify's normal sign-in page and follows Home Assistant's OAuth callback. Spotify Connect devices stream through their own network connections, and media browser thumbnails returned as external URLs load in the frontend.
+
+## Existing installations
+
+Follow the [upgrade and rollback guide](docs/upgrade.md) to update the existing integration in place. Your config entry, player entity and proxy settings carry forward.
 
 ## Installation
 
@@ -17,12 +21,14 @@ The browser opens Spotify's normal sign-in page and follows Home Assistant's OAu
 3. Add **Spotify Proxy** from **Settings → Devices & services → Add integration**. The defaults are SOCKS5, `192.168.100.67:10808`, remote DNS enabled and a 15-second timeout. Use **HTTP** for an HTTP CONNECT proxy. Enter proxy authentication only if the proxy requires it.
 4. Leave **Test connection** checked to verify both Spotify HTTPS endpoints before proceeding. This uses no Spotify credentials. Continue to Spotify in the browser and authorize the requested scopes.
 5. Use **Configure** on the integration entry to update its name, proxy or timeout. Blank proxy password preserves the saved value. Choose **Clear saved proxy password** to remove it. A successful options save reloads the entry using the new settings.
+6. To start playback on a specific device by default, enter a Spotify Connect device name or ID in **Default Spotify Connect device**. Find available targets with the `spotify_proxy.get_devices` action. To see the LAN's Chromecast inventory, configure Home Assistant's built-in Google Cast integration.
 
 Spotify and proxy credentials are stored in Home Assistant's config storage. Protect Home Assistant backups. TLS verification stays enabled. The browser receives Spotify sign-in credentials directly, and this integration never asks for a Spotify account password.
 
 ## Playback and troubleshooting
 
-- Use the media player entity in dashboards, scripts and automations. Start playback on a Spotify Connect device if no source appears. Playback, volume and library access depend on Spotify's account and app permissions and device capabilities.
+- Use the media player entity in dashboards, scripts and automations. See the [action reference](docs/actions.md) and [dashboard examples](docs/dashboard.md). Playback, volume, queue and library access depend on your Spotify account, app tier and device capabilities.
+- The Xiaomi speaker must appear as an available Spotify Connect target for Home Assistant to start playback. A signed-out Chromecast receiver requires Spotify's own sender to establish its session. The receiver also needs its own Internet access to Spotify. See the [Spotcast comparison and receiver limitations](docs/reference.md).
 - For a proxy connection or authentication error, verify the mixed port, protocol, reachability from the HA VM and proxy credentials. Remote DNS changes SOCKS5 destination resolution. An HTTP proxy resolves the destination when processing CONNECT.
 - If the test succeeds but authorization fails in the browser, confirm the exact callback URL and the client ID. For an invalid client error during token exchange, check the Application Credentials entry. If the configured client secret changed, add the updated credentials and use **Reconfigure** to authorize with them.
 - When Spotify rejects the access or refresh token, use the reauthentication prompt. When Spotify rate-limits Web API requests, the integration pauses them for the retry interval.
@@ -38,7 +44,7 @@ python -m pytest
 python scripts/build_release.py
 ```
 
-The workflow runs against Core 2026.12.3. The transport tests use a local test proxy with synthetic account data. Live Spotify authorization and playback require your Home Assistant instance, Spotify app and proxy.
+The workflow runs against Core 2026.11.1 and 2026.12.3. The tests use a local proxy with synthetic Spotify and Cast data. Live Spotify authorization and playback require your Home Assistant instance, Spotify app and proxy.
 
 The manifest uses the official Spotify integration documentation and Home Assistant Community as public references. Set the manifest URLs to your project documentation and issue tracker when publishing the repository.
 
